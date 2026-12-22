@@ -374,8 +374,25 @@ flowchart LR
 
 The session connects at startup and stays open. If the server process dies, it reconnects and
 retries the call once, which is safe because every tool is read-only. With
-`MCP_PERSISTENT_SESSION=false`, each call starts its own server process. The server can also run over
-streamable HTTP, but the application's client always uses stdio.
+`MCP_PERSISTENT_SESSION=false`, each call starts its own server process.
+
+### Connection types: stdio and Streamable HTTP
+
+MCP has two standard ways to connect a client to a server, called transports:
+
+| | stdio (local, what we use) | Streamable HTTP (remote) |
+|---|---|---|
+| How it connects | The client starts the server as a child process and talks over stdin/stdout | The client sends HTTP requests to a URL |
+| Where the server runs | Same machine | Same machine or anywhere on the network |
+| Who can connect | Only the client that started it | Many clients at once |
+| Authentication | Usually not needed | Needed once it is exposed on a network |
+
+The transport only changes how messages travel. The tools and how they are called stay the same.
+An older HTTP transport, HTTP+SSE, has been replaced by Streamable HTTP.
+
+Our server supports both, chosen with `MCP_TRANSPORT` (`stdio` or `streamable-http`), but the
+application's client always uses stdio. Hosting the server separately over HTTP, with
+authentication, is planned as item D3 in [progress.md](progress.md).
 
 ### Tools
 
