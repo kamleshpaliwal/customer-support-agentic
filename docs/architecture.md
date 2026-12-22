@@ -209,9 +209,22 @@ This pause comes from the finance specialist, in two cases:
 - **Fee list across boards:** for example "Which fees are charged annually?" when several boards
   match. The options then include all boards.
 
-The run pauses as in 4.2, but the chosen board is added to the saved request and the workflow goes
-straight back to `finance`, skipping the supervisor. Any other reply cancels the lookup. If there is
-only one similar board, "yes" also accepts it.
+For example (board names are made up):
+
+1. The user asks *"What are the CBSE class 10 fees for 2025-26?"*
+2. No board is called exactly "CBSE", but "CBSE Delhi" and "CBSE Mumbai" have records.
+3. The app asks which board to use, and the run is saved and paused as in 4.2.
+4. The user replies "CBSE Delhi", and the app looks up the fees for that board.
+
+| Reply | Result |
+|---|---|
+| One of the offered options (upper or lower case) | The request continues with that choice |
+| "yes", when a fee lookup offered only one board | That board is accepted |
+| Anything else | The request is cancelled, and the user is told to ask again |
+
+**The supervisor does not run again here.** In 4.2 the reply is free text, so the supervisor has to
+interpret it. Here the class and other details are already known and only the board was missing, so
+the workflow fills it in and goes straight back to `finance`.
 
 A similar board is never used silently. The one shortcut is when the question already contains the
 full name of exactly one candidate.
