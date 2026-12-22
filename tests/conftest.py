@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import pytest
 
+from support_agents.circuit_breaker import get_circuit_breaker
+
 
 @pytest.fixture(autouse=True)
 def no_real_aws_requests(monkeypatch: pytest.MonkeyPatch):
@@ -15,3 +17,9 @@ def no_real_aws_requests(monkeypatch: pytest.MonkeyPatch):
         raise RuntimeError(f"A test tried to send a real AWS request to {request.url}")
 
     monkeypatch.setattr("botocore.httpsession.URLLib3Session.send", refuse)
+
+
+@pytest.fixture(autouse=True)
+def fresh_circuit_breakers():
+    """Breakers are shared per process; failures in one test must not affect the next."""
+    get_circuit_breaker.cache_clear()

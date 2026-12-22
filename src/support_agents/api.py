@@ -22,6 +22,7 @@ from support_agents.agents.finance_specialist import FinanceSpecialist
 from support_agents.agents.supervisor import create_intent_detector
 from support_agents.auth import TokenVerifier, User, get_current_user
 from support_agents.checkpointer import close_checkpointer, create_checkpointer
+from support_agents.circuit_breaker import ModelUnavailableError
 from support_agents.db.connection import create_pool
 from support_agents.db.ingest_academic_pdf import ingest_configured_pdf
 from support_agents.graph import GraphDependencies, build_support_graph
@@ -288,14 +289,19 @@ def create_app(
             headers={"Retry-After": str(decision.retry_after_seconds)},
         )
 
-    def busy_response(request_id: str) -> JSONResponse:
+    def busy_response(request_id: str, error: ServiceBusyError) -> JSONResponse:
+        message = "The assistant is busy right now. Please try again in a few seconds."
+        retry_after = 5
+        if isinstance(error, ModelUnavailableError):
+            retry_after = error.retry_after_seconds
+            message = (
+                "The assistant is temporarily unavailable. "
+                f"Please try again in {retry_after} seconds."
+            )
         return JSONResponse(
-            {
-                "error": "The assistant is busy right now. Please try again in a few seconds.",
-                "request_id": request_id,
-            },
+            {"error": message, "request_id": request_id},
             status_code=503,
-            headers={"Retry-After": "5"},
+            headers={"Retry-After": str(retry_after)},
         )
 
     @app.get("/api/v1/auth/config")
@@ -451,9 +457,9 @@ def create_app(
                 },
                 config={"configurable": {"thread_id": request_id}},
             )
-        except ServiceBusyError:
-            logger.warning("Model backend busy; request_id=%s", request_id)
-            return busy_response(request_id)
+        except ServiceBusyError as error:
+            logger.warning("Model backend busy (%s); request_id=%s", error, request_id)
+            return busy_response(request_id, error)
         except Exception:
             logger.exception("Support graph request failed; request_id=%s", request_id)
             return _error(
@@ -492,9 +498,9 @@ def create_app(
                 Command(resume=payload.answer),
                 config={"configurable": {"thread_id": request_id}},
             )
-        except ServiceBusyError:
-            logger.warning("Model backend busy on resume; request_id=%s", request_id)
-            return busy_response(request_id)
+        except ServiceBusyError as error:
+            logger.warning("Model backend busy on resume (%s); request_id=%s", error, request_id)
+            return busy_response(request_id, error)
         except Exception:
             logger.exception("Could not resume support graph; request_id=%s", request_id)
             return _error(

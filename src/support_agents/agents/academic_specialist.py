@@ -16,6 +16,7 @@ from langchain_core.tools import tool
 from langchain_ollama import ChatOllama
 
 from support_agents.aws import create_bedrock_runtime_client
+from support_agents.circuit_breaker import CircuitBreaker, get_circuit_breaker
 from support_agents.limits import ServiceBusyError, get_model_limiter
 from support_agents.mcp.client import AcademicMCPClient, AcademicMCPClientError
 from support_agents.schemas import (
@@ -234,24 +235,28 @@ def _tool_search_results(
 
 
 class _ModelSlotMixin:
-    """Wait for a shared model slot around each model call, whichever provider serves it.
+    """Apply the circuit breaker and shared model slots to each call, for any provider.
 
     Only the model call holds a slot, not the whole agent run, because a run can wait on the
     user (MCP elicitation) and must not block other users' model calls while it does.
     """
 
+    def _circuit(self) -> CircuitBreaker:
+        raise NotImplementedError
+
     async def _agenerate(self, *args, **kwargs):
-        async with get_model_limiter().slot():
+        async with self._circuit().call(get_model_limiter()):
             return await super()._agenerate(*args, **kwargs)
 
     async def _astream(self, *args, **kwargs):
-        async with get_model_limiter().slot():
+        async with self._circuit().call(get_model_limiter()):
             async for chunk in super()._astream(*args, **kwargs):
                 yield chunk
 
 
 class _LimitedChatOllama(_ModelSlotMixin, ChatOllama):
-    pass
+    def _circuit(self) -> CircuitBreaker:
+        return get_circuit_breaker("ollama", self.model)
 
 
 def create_academic_chat_model(settings: Settings | None = None) -> BaseChatModel:
@@ -269,7 +274,8 @@ def create_academic_chat_model(settings: Settings | None = None) -> BaseChatMode
     from langchain_aws import ChatBedrockConverse
 
     class _LimitedChatBedrock(_ModelSlotMixin, ChatBedrockConverse):
-        pass
+        def _circuit(self) -> CircuitBreaker:
+            return get_circuit_breaker("bedrock", self.model_id)
 
     client = create_bedrock_runtime_client(
         active,

@@ -13,6 +13,7 @@ from urllib.request import Request, urlopen
 from botocore.config import Config
 
 from support_agents.aws import create_bedrock_runtime_client
+from support_agents.circuit_breaker import get_circuit_breaker
 from support_agents.limits import get_model_limiter
 from support_agents.schemas import SpecialistResult
 from support_agents.settings import Settings, get_settings
@@ -353,7 +354,7 @@ class OllamaFinalResponder:
         if _uses_book_search(result):
             return result.answer.strip()
         try:
-            async with get_model_limiter().slot():
+            async with get_circuit_breaker("ollama", self.model).call(get_model_limiter()):
                 response = await asyncio.to_thread(self._render, query, result)
             if response and len(response) <= 4000:
                 return response
@@ -417,7 +418,7 @@ class BedrockFinalResponder:
         if _uses_book_search(result):
             return result.answer.strip()
         try:
-            async with get_model_limiter().slot():
+            async with get_circuit_breaker("bedrock", self.model_id).call(get_model_limiter()):
                 response = await asyncio.to_thread(self._render, query, result)
             if response and len(response) <= 4000:
                 return response

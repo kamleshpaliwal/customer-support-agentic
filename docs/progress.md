@@ -4,7 +4,7 @@ The live status of the project. `production-plan.md` holds the architecture and 
 this file holds what is done, what is not, and what each open item waits on. **Read this first
 when asked for progress, and update it whenever work is finished.**
 
-Last updated: 2026-11-24 (after commit `8425a7d`, guardrails).
+Last updated: 2026-11-24 (after commit `04f66ff`; journey page added).
 
 Legend: `[x]` done and verified in development · `[~]` built, not verified for production ·
 `[ ]` not done. **Who** is `claude` (can be done in the repo), `you` (needs your AWS account,
@@ -29,10 +29,12 @@ money or a decision), or `both`.
 - [x] Explicit AWS credentials and the `BEDROCK_CALLS_ENABLED` opt-in
 - [x] Auth server side (JWT, groups, admin-only ingest), tested against a local JWKS endpoint
 - [x] Rate limit (429) and model concurrency cap (503)
+- [x] Circuit breaker around model calls (`circuit_breaker.py`), per provider and model
 - [x] Postgres checkpointer, elicitation broker, request ownership and rate-limit tables
 - [x] Persistent MCP session
 - [x] Evaluation runner, 36-case dataset, Ragas baseline on 27 cases
-- [x] Tests: 168 unit tests plus 9 Postgres integration test files
+- [x] Tests: 192 unit tests plus 9 Postgres integration test files
+- [x] Project journey page (`docs/project-journey.html`): every step from the first commit, with what, why and how
 - [x] Guardrails (`guardrails.py`): local check always on, Bedrock `ApplyGuardrail` after it
       when `GUARDRAIL_ID` is set and the opt-in is on; applied to queries, clarification
       replies and final answers; 9 unit tests
@@ -109,5 +111,8 @@ money or a decision), or `both`.
 
 ## D. Change log
 
+- 2026-12-22: added a circuit breaker around model calls, with 24 unit tests.
+- 2026-12-22: added `docs/architecture.md` (architecture, request flows, known limitations), linked from the README.
+- 2026-11-24: added `docs/project-journey.html` (step-by-step history). Keep it in sync when a new step is finished.
 - 2026-11-24: guardrails added and pushed (`8425a7d`). Progress tracker created.
 - Earlier: see `git log`.

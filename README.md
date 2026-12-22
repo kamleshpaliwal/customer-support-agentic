@@ -22,6 +22,8 @@ flowchart TD
     N --> U2[Response to user]
 ```
 
+For the full architecture and step-by-step request flows, see [`docs/architecture.md`](docs/architecture.md).
+
 ## Source layout
 
 ```text
@@ -36,6 +38,7 @@ src/support_agents/
 ├── auth.py     # JWT verification and group authorization
 ├── ownership.py  # which user owns which request
 ├── limits.py   # per-user rate limit and model concurrency limit
+├── circuit_breaker.py  # stops calling a model that is down
 ├── checkpointer.py  # PostgreSQL checkpointer for paused sessions
 ├── schemas.py  # shared request, decision, and result models
 └── settings.py # environment-backed configuration
@@ -318,10 +321,11 @@ The API starts one MCP server process (stdio) at startup and sends every fee and
 
 ### Overload protection
 
-Two limits protect the model backend and the bill (settings in `.env.example`):
+Two limits and a circuit breaker protect the model backend and the bill (settings in `.env.example`):
 
 - **Per-user rate limit** (`RATE_LIMIT_REQUESTS` per `RATE_LIMIT_WINDOW_SECONDS`, default 20 per 60 s; `0` disables). It counts `POST /api/v1/query` and `.../resume` for the authenticated user (requests that fail validation are not counted). Over the limit the API returns `429` with a `Retry-After` header. Counts live in the `rate_limits` table, so they are shared by all workers. It is a fixed window, so a user can briefly get up to twice the limit across a window boundary.
 - **Model concurrency limit** (`MODEL_MAX_CONCURRENCY`, default 4; `0` disables). At most that many model calls (supervisor, academic agent, final responder) run at once per process; others wait up to `MODEL_QUEUE_TIMEOUT_SECONDS` and then the request gets `503` with `Retry-After: 5`. The limit is per process, so total capacity is `MODEL_MAX_CONCURRENCY x workers`. Only the model call holds a slot, not a whole request, so a request waiting for the user's answer to a book-language question does not block others. If the final responder cannot get a slot, it falls back to the specialist's own text.
+- **Circuit breaker** (`MODEL_CIRCUIT_FAILURE_THRESHOLD`, default 5; `0` disables; `MODEL_CIRCUIT_RECOVERY_SECONDS`, default 30). After that many outage failures in a row (timeouts, connection errors, throttling, 5xx), calls to that model fail immediately instead of each waiting for a timeout. The request gets `503` with the remaining wait in `Retry-After`, and the final responder uses the specialist's own text. After the recovery time one test call decides whether to resume. There is one breaker per provider and model in each API process (`circuit_breaker.py`). Embedding, rerank and guardrail calls are not covered.
 
 The per-user counts need the `rate_limits` table; run `python -m support_agents.db.init_db` after upgrading (it applies migration `006`). Set `MODEL_MAX_CONCURRENCY` to what Ollama (`OLLAMA_NUM_PARALLEL`) or your Bedrock quota can really serve. Embedding calls made by the MCP server subprocess are not limited yet.
 

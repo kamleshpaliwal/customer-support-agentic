@@ -14,6 +14,7 @@ from botocore.exceptions import BotoCoreError, ClientError
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from support_agents.aws import create_bedrock_runtime_client
+from support_agents.circuit_breaker import get_circuit_breaker
 from support_agents.limits import ServiceBusyError, get_model_limiter
 from support_agents.retry import retry
 from support_agents.schemas import (
@@ -223,7 +224,7 @@ class OllamaIntentDetector:
 
     async def detect(self, query: str) -> IntentDecision:
         try:
-            async with get_model_limiter().slot():
+            async with get_circuit_breaker("ollama", self.model).call(get_model_limiter()):
                 raw = await asyncio.to_thread(self._classify, query)
             extracted = _RoutingExtraction.model_validate(raw)
         except (IntentDetectionError, ServiceBusyError):
@@ -306,7 +307,7 @@ class BedrockIntentDetector:
     async def detect(self, query: str) -> IntentDecision:
         """Return a validated route, asking for missing fee fields when necessary."""
         try:
-            async with get_model_limiter().slot():
+            async with get_circuit_breaker("bedrock", self.model_id).call(get_model_limiter()):
                 raw = await asyncio.to_thread(self._classify, query)
             extracted = _RoutingExtraction.model_validate(raw)
         except (IntentDetectionError, ServiceBusyError):

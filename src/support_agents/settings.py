@@ -93,6 +93,10 @@ class Settings(BaseSettings):
     rate_limit_window_seconds: int = Field(default=60, ge=1)
     model_max_concurrency: int = Field(default=4, ge=0)  # simultaneous model calls; 0 = no limit
     model_queue_timeout_seconds: float = Field(default=10.0, gt=0)
+    # Circuit breaker, per process and model: after this many outage failures in a row, calls
+    # fail immediately until the recovery time has passed. 0 disables it.
+    model_circuit_failure_threshold: int = Field(default=5, ge=0)
+    model_circuit_recovery_seconds: float = Field(default=30.0, gt=0)
     checkpoint_backend: Literal["postgres", "memory"] = "postgres"
     # Keep one MCP server process per API process instead of starting one per tool call.
     mcp_persistent_session: bool = True

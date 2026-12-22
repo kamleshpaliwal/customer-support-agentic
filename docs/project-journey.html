@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Project Journey</title>
+<style>
+:root{--bg:#fafaf8;--fg:#1d1d1b;--mut:#6b6b66;--card:#fff;--line:#e4e4de;--acc:#1d4ed8;--accbg:#e4ecfc;--code:#efefe9}
+@media(prefers-color-scheme:dark){:root{--bg:#16161a;--fg:#ececea;--mut:#9a9a94;--card:#1e1e23;--line:#33333a;--acc:#8fb1ff;--accbg:#1c2a4a;--code:#2a2a30}}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.6 system-ui,sans-serif}
+main{max-width:920px;margin:0 auto;padding:32px 16px 72px}
+h1{font-size:28px;margin:0 0 6px}.lead{color:var(--mut);margin:0 0 20px}
+nav{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 16px;margin:18px 0 8px}
+nav a{display:block;color:var(--acc);text-decoration:none;padding:2px 0}nav a:hover{text-decoration:underline}
+section.step{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px 20px;margin:22px 0}
+.hd{display:flex;gap:12px;align-items:baseline;flex-wrap:wrap}
+.n{background:var(--accbg);color:var(--acc);font-weight:700;border-radius:8px;padding:2px 10px}
+h2{font-size:19px;margin:0}.date{color:var(--mut);font-size:13px;margin-left:auto}
+h3{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--mut);margin:14px 0 2px}
+p{margin:2px 0}ul{margin:2px 0 2px 18px;padding:0}
+code{background:var(--code);padding:1px 5px;border-radius:4px;font-size:13px}
+.commit{color:var(--mut);font-size:12px;margin-top:12px}
+table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:7px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--mut);font-size:12px;text-transform:uppercase}.tw{overflow-x:auto}
+</style></head><body><main>
+<h1>Customer Support Agent System: the journey so far</h1>
+<p class="lead">Every step from the first commit (2026-10-16) to today (2026-11-24): what was built, why, and how. Built from the git history, the README and the production plan. For what is still open, see <code>progress.html</code>.</p>
+
+<p><strong>The idea in one paragraph.</strong> A school asks questions about fees and academics. A <em>supervisor</em> decides what the question is about, a <em>finance</em> or <em>academic specialist</em> fetches facts through MCP tools (a fee database, a PDF search), and a <em>final responder</em> writes the answer from those facts only. LangGraph runs the flow; everything runs locally on Ollama or on Amazon Bedrock.</p>
+
+<nav>
+<a href="#s0">0. Foundation: graph, fees database, MCP tool</a>
+<a href="#s1">1. Browser UI, academic PDF search and clarification questions</a>
+<a href="#s2">2. Evaluation harness and academic scope handling</a>
+<a href="#s3">3. FastAPI and durable state</a>
+<a href="#s4">4. Authentication and per-user ownership</a>
+<a href="#s5">5. Incremental ingest, rate limits and one shared MCP session</a>
+<a href="#s6">6. Better retrieval: hybrid search and reranking</a>
+<a href="#s7">7. Amazon Bedrock for the models, embeddings and reranking</a>
+<a href="#s8">8. Profiles and the "no paid call unless I say so" rule</a>
+<a href="#s9">9. Fee questions by billing frequency</a>
+<a href="#s10">10. Guardrails</a>
+<a href="#s11">11. Progress tracking</a>
+<a href="#decisions">Key decisions</a>
+<a href="#now">Where we are now</a>
+</nav>
+
+<section class="step" id="s0"><div class="hd"><span class="n">0</span><h2>Foundation: graph, fees database, MCP tool</h2><span class="date">2026-10-16</span></div>
+<h3>What</h3><p>The skeleton: a LangGraph workflow (<code>graph.py</code>), typed request and result models (<code>schemas.py</code>), settings, retry helpers, a PostgreSQL fees table, a CSV seed importer, and a read-only MCP server with a <code>get_fees</code> tool plus a client for it. Embedding code for Ollama came in too.</p>
+<h3>Why</h3><p>Fee answers must be exact numbers, so they come from a database through a narrow tool, not from a model's memory. Typed models make every hand-off between nodes checkable. Keeping tools behind MCP means a specialist can only do what its tools allow.</p>
+<h3>How</h3><ul><li>Migration <code>001_create_fees.sql</code> and <code>seed_fees.py</code> load demo fee data.</li><li>The MCP server exposes only read operations. The finance specialist calls it and returns a structured report with evidence and limitations.</li><li><code>retry.py</code> adds bounded retries and timeouts; <code>settings.py</code> reads configuration from the environment.</li></ul>
+<div class="commit">commit acc8b04, "Initial commit" (32 files)</div></section>
+
+<section class="step" id="s1"><div class="hd"><span class="n">1</span><h2>Browser UI, academic PDF search and clarification questions</h2><span class="date">2026-10-17</span></div>
+<h3>What</h3><p>A browser page with Finance and Academic tabs (<code>templates/index.html</code>, <code>static/app.js</code>, <code>app.css</code>). Academic PDFs (syllabus and NCERT book recommendations) are split into chunks, embedded and stored in PostgreSQL with pgvector, then searched through MCP. A new elicitation module lets a tool ask the user a question mid-request.</p>
+<h3>Why</h3><p>Academic questions have no single exact value, so they need search over documents. Some questions are missing a detail (which language of a book? which board?), and asking is better than guessing.</p>
+<h3>How</h3><ul><li><code>ingest_academic_pdf.py</code> reads the PDFs, chunks them and stores embeddings (migration <code>002</code>).</li><li><code>mcp/elicitation.py</code> pauses a tool call and asks the browser for a choice; finance board confirmation uses a LangGraph interrupt instead.</li></ul>
+<div class="commit">commits 8f5a02d, 16be73c (19 files, about 5,800 lines)</div></section>
+
+<section class="step" id="s2"><div class="hd"><span class="n">2</span><h2>Evaluation harness and academic scope handling</h2><span class="date">2026-10-17 to 2026-10-28</span></div>
+<h3>What</h3><p>A labeled dataset and a runner (<code>evals/run_eval.py</code>) that replays questions through the graph and reports intent accuracy, tool selection, clarification behavior, fee amounts, prompt-injection checks and latency. Ragas scores (context precision and recall, faithfulness, answer relevancy) were added on top. The academic answers now say plainly when a guide is not the official syllabus.</p>
+<h3>Why</h3><p>Without measurements, "it seems to work" cannot be told apart from "it works". Keeping the measures separate (no single score) shows which part broke. Ragas scores are only estimates from a model judge, so they are advisory, not gates.</p>
+<h3>How</h3><ul><li>The dataset grew from 27 to 36 cases; the Ragas baseline covers the first 27 (0 errors, p50 5.2 s).</li><li>Proposed targets are written in <code>production-plan.md</code> and are still provisional.</li><li><code>tests/unit/test_graph.py</code> checks routing without calling a model.</li></ul>
+<div class="commit">commits cd48366, 060fe2f</div></section>
+
+<section class="step" id="s3"><div class="hd"><span class="n">3</span><h2>FastAPI and durable state</h2><span class="date">2026-10-30</span></div>
+<h3>What</h3><p>The app became an HTTP API (<code>api.py</code>): submit a query, resume a paused one, answer an elicitation, ingest a document. Paused conversations are stored in PostgreSQL (checkpointer and a <code>pending_elicitations</code> table, migration <code>003</code>), and unit and integration tests were added.</p>
+<h3>Why</h3><p>A paused question (the system asked something) must survive a restart and work when several server workers run. In-memory state loses it.</p>
+<h3>How</h3><ul><li><code>checkpointer.py</code> uses the LangGraph Postgres checkpointer; <code>PostgresElicitationBroker</code> stores questions with a 5-minute expiry and the browser polls.</li><li>The in-memory versions remain for tests (<code>CHECKPOINT_BACKEND=memory</code>).</li><li>Verified with two uvicorn workers, not load-tested.</li></ul>
+<div class="commit">commit b823733 (21 files)</div></section>
+
+<section class="step" id="s4"><div class="hd"><span class="n">4</span><h2>Authentication and per-user ownership</h2><span class="date">2026-10-31</span></div>
+<h3>What</h3><p>JWT verification (<code>auth.py</code>, Cognito-style), group authorization (<code>staff</code>, <code>admin</code>; optionally <code>parent</code>), admin-only document ingestion, a login helper for the browser, and a <code>request_owners</code> table (migration <code>004</code>) recording who started each request.</p>
+<h3>Why</h3><p>Anyone reaching the API could read another user's paused session or trigger ingestion. Identity comes from the verified token, never from the request body.</p>
+<h3>How</h3><ul><li>The API checks the token signature, issuer, client ID and group on every call; a user can only resume their own request (otherwise 404).</li><li>Fails closed: with auth on, the app refuses to start without an issuer and client ID.</li><li>Tested against a local JWKS endpoint; not yet against a real Cognito pool.</li></ul>
+<div class="commit">commit 4fb244e (16 files); docs in c643ff7 and aabdee4</div></section>
+
+<section class="step" id="s5"><div class="hd"><span class="n">5</span><h2>Incremental ingest, rate limits and one shared MCP session</h2><span class="date">2026-11-04</span></div>
+<h3>What</h3><p>Three robustness changes on one day: (a) re-ingesting a PDF only re-embeds chunks whose text changed; (b) a per-user rate limit (429) and a cap on simultaneous model calls (503); (c) one long-lived MCP process per API process instead of a new process per tool call.</p>
+<h3>Why</h3><ul><li>Embedding the whole PDF each time wastes time and money.</li><li>Without limits one user or a burst can exhaust the model backend.</li><li>Starting a process per tool call is slow.</li></ul>
+<h3>How</h3><ul><li>Chunks get a content hash (migration <code>005</code>); only changed hashes are embedded, removed chunks are deleted.</li><li><code>limits.py</code> keeps the per-user counter in Postgres (migration <code>006</code>) so all workers share it; the concurrency cap is per process.</li><li><code>mcp/session.py</code> starts the server at startup, reconnects once on failure and closes on shutdown.</li></ul>
+<div class="commit">commits 42b0ef5, 9df9ab5, 2fd2024</div></section>
+
+<section class="step" id="s6"><div class="hd"><span class="n">6</span><h2>Better retrieval: hybrid search and reranking</h2><span class="date">2026-11-18</span></div>
+<h3>What</h3><p>Academic search now combines vector similarity with keyword search, merges the two candidate lists, and can rerank the result with a cross-encoder. A retrieval-only evaluation (<code>evals/retrieval_eval.py</code>) measures it.</p>
+<h3>Why</h3><p>Vector search alone can miss exact terms like a subject or book title. Keyword search catches those; reranking sorts the final few by true relevance.</p>
+<h3>How</h3><ul><li>Migration <code>007</code> adds a full-text index; <code>retrieval.py</code> fuses the lists (vector or hybrid mode, candidate pool size configurable).</li><li><code>reranking.py</code> loads a cross-encoder (<code>BAAI/bge-reranker-v2-m3</code>) only if the optional <code>rerank</code> extra is installed.</li></ul>
+<div class="commit">commit 473fe48 (13 files)</div></section>
+
+<section class="step" id="s7"><div class="hd"><span class="n">7</span><h2>Amazon Bedrock for the models, embeddings and reranking</h2><span class="date">2026-11-18 to 2026-11-19</span></div>
+<h3>What</h3><p>Every model-backed part can now run on Bedrock: supervisor, final responder, the academic agent (tool use through Converse, default Nova Lite), embeddings (Titan Text Embeddings V2, 1024 dimensions) and the Rerank API (in us-west-2, since it is not offered in us-east-1).</p>
+<h3>Why</h3><p>Ollama is good for local development, but the target deployment needs managed models. Each part has its own provider setting so they can be moved one at a time.</p>
+<h3>How</h3><ul><li><code>aws.py</code> builds every AWS client in one place with explicit credentials, accepts a platform IAM role, and refuses to silently use the AWS CLI's saved credentials.</li><li>Embedding vectors were made dimension-agnostic (migration <code>008</code>) so Ollama and Titan data can live in separate databases; a lint and type clean-up followed.</li></ul>
+<div class="commit">commits e9da076, fa8f743, 651a2c9</div></section>
+
+<section class="step" id="s8"><div class="hd"><span class="n">8</span><h2>Profiles and the "no paid call unless I say so" rule</h2><span class="date">2026-11-19</span></div>
+<h3>What</h3><p><code>APP_PROFILE=ollama</code> or <code>bedrock</code> loads <code>.env</code> then <code>.env.&lt;profile&gt;</code>, so switching setups no longer means editing one file. AWS settings live only in <code>.env.bedrock</code>. Finally, no AWS client can be created unless the process is started with <code>BEDROCK_CALLS_ENABLED=true</code> in the real environment (ignored in <code>.env</code> files).</p>
+<h3>Why</h3><p>Bedrock calls cost money. After mixing the two setups in one file, the safer design was separate files and a per-command opt-in, so a script, CI job or assistant cannot spend money by accident.</p>
+<h3>How</h3><ul><li><code>settings.py</code> chooses the files by profile; the examples are committed, the real <code>.env*</code> files are git-ignored.</li><li>The tests set the opt-in only to build clients, and a fixture makes any real AWS request fail.</li></ul>
+<div class="commit">commits 18bb2d1, 6ec2df4, e82d642</div></section>
+
+<section class="step" id="s9"><div class="hd"><span class="n">9</span><h2>Fee questions by billing frequency</h2><span class="date">2026-11-19</span></div>
+<h3>What</h3><p>Questions like "what fees are charged annually?" now return a list of fees by billing frequency, with a new schema, a supervisor rule and a second MCP tool path.</p>
+<h3>Why</h3><p>Users ask this way, and the earlier code handled only a specific board, standard and year.</p>
+<h3>How</h3><ul><li>The supervisor extracts the frequency; the finance specialist calls the fee-listing tool; <code>final_responder.py</code> renders the list from verified rows, not model text.</li><li>Covered by <code>test_fee_listing.py</code> and an integration test. No evaluation cases yet (open item).</li></ul>
+<div class="commit">commit 2e20840</div></section>
+
+<section class="step" id="s10"><div class="hd"><span class="n">10</span><h2>Guardrails</h2><span class="date">2026-11-24</span></div>
+<h3>What</h3><p>One module (<code>guardrails.py</code>) checks every query, every clarification reply and every final answer. A local check always runs: it blocks prompt-injection phrases in a query and masks card, Aadhaar, PAN and AWS-key patterns. Then the Bedrock <code>ApplyGuardrail</code> API runs too, but only when <code>GUARDRAIL_ID</code> is set and the opt-in is on.</p>
+<h3>Why</h3><p>Nothing screened user input or the output before. The local part is free and works with Ollama; the Bedrock part adds managed filters (prompt attacks, harmful content, denied topics, PII) in the Bedrock profile.</p>
+<h3>How</h3><ul><li>Blocked queries get a 422 before reaching the graph; a locally blocked query never makes an AWS call.</li><li>If the Bedrock service errors, input fails closed (refused) and output fails open (the locally checked answer is returned, and the error is logged).</li><li><code>scripts/create_bedrock_guardrail.py</code> creates the guardrail; it has not been run. 9 unit tests mock the client.</li></ul>
+<div class="commit">commit 8425a7d</div></section>
+
+<section class="step" id="s11"><div class="hd"><span class="n">11</span><h2>Progress tracking</h2><span class="date">2026-11-24</span></div>
+<h3>What</h3><p><code>docs/progress.md</code> and <code>progress.html</code>: what is done, what is not, owners and dependencies, kept up to date as work finishes. <code>production-plan.md</code> points to it and stale statements were fixed.</p>
+<h3>Why</h3><p>So any later session can start from the same facts instead of re-reading the whole project.</p>
+<h3>How</h3><p><code>scripts/build_progress_html.py</code> turns the Markdown into the page.</p>
+<div class="commit">commit 04f66ff</div></section>
+
+<h2 id="decisions" style="margin-top:36px">Key decisions along the way</h2>
+<div class="tw"><table>
+<tr><th>Decision</th><th>Reason</th></tr>
+<tr><td>Fee numbers come from database rows, never from a model</td><td>Exact amounts are the one thing that cannot be wrong.</td></tr>
+<tr><td>Specialists only get approved MCP tools</td><td>Limits what a mistaken or manipulated model can do.</td></tr>
+<tr><td>State in PostgreSQL (graph, questions, owners, rate limits)</td><td>Survives restarts and works with many workers.</td></tr>
+<tr><td>Identity from the token, not the request body</td><td>Callers cannot impersonate another user.</td></tr>
+<tr><td>Separate provider setting per model-backed part</td><td>Move to Bedrock one part at a time.</td></tr>
+<tr><td>Separate <code>.env</code> file per profile; AWS settings only in the Bedrock one</td><td>No accidental mixing of local and paid setups.</td></tr>
+<tr><td>AWS clients need <code>BEDROCK_CALLS_ENABLED=true</code> per command</td><td>No surprise cost.</td></tr>
+<tr><td>Local guardrail first, Bedrock after; input fails closed, output fails open</td><td>Free check catches the obvious; a service outage should not leak unchecked queries, but should not hide every answer either.</td></tr>
+<tr><td>Evaluation measures kept separate; Ragas advisory only</td><td>A judge model can be wrong, so humans review low scores.</td></tr>
+</table></div>
+
+<h2 id="now" style="margin-top:36px">Where we are now</h2>
+<ul>
+<li>168 unit tests and 9 Postgres integration test files pass; lint and type errors remain in older files.</li>
+<li>Works in development on Ollama and Bedrock. Not yet production-verified: real Cognito login, real school data, the Bedrock guardrail, load tests, deployment (Dockerfile, CI).</li>
+<li>Open items, owners and dependencies: <code>docs/progress.html</code>.</li>
+</ul>
+</main></body></html>

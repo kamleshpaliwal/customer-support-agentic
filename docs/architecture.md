@@ -1,0 +1,410 @@
+# Architecture and request flows
+
+How the system is put together, and what happens to a question from the browser to the answer.
+Setup and configuration are in the [README](../README.md), project status is in
+[progress.md](progress.md), and sign-in is covered in [authentication.md](authentication.md).
+
+Unless noted otherwise, file paths are relative to `src/support_agents/`.
+
+**Contents**
+
+1. [Overview](#1-overview)
+2. [What happens to every request](#2-what-happens-to-every-request)
+3. [Supervisor: how a question is routed](#3-supervisor-how-a-question-is-routed)
+4. [Request flows](#4-request-flows)
+5. [MCP: how specialists reach their tools](#5-mcp-how-specialists-reach-their-tools)
+6. [Sharing context between agents](#6-sharing-context-between-agents)
+7. [Checkpointing in PostgreSQL](#7-checkpointing-in-postgresql)
+8. [Two ways to ask the user a question](#8-two-ways-to-ask-the-user-a-question)
+9. [When something fails](#9-when-something-fails)
+10. [Known limitations](#10-known-limitations)
+
+## 1. Overview
+
+The system answers school finance and academic questions. LangGraph decides which step runs next,
+and MCP gives the specialists access to their data.
+
+```mermaid
+flowchart LR
+    B[Browser UI] <--> API
+
+    subgraph P1[API process]
+        API[FastAPI] --> G[LangGraph workflow]
+        G --> MC[MCP client]
+    end
+
+    subgraph P2[MCP server process]
+        MS[MCP tools]
+    end
+
+    MC <-->|stdio| MS
+    G <--> LLM[Ollama or Bedrock]
+    G <-->|checkpoints| DB[(PostgreSQL + pgvector)]
+    API <-->|ownership, rate limits,<br/>pending questions| DB
+    MS -->|fees, documents| DB
+```
+
+| Part | Job | Code |
+|---|---|---|
+| API | Sign-in, limits, guardrails, starting and resuming runs | `api.py` |
+| Workflow | Nodes, routing and pauses | `graph.py` |
+| Supervisor | Classifies the question and extracts fee details | `agents/supervisor.py` |
+| Finance specialist | Gets fee records. Plain code, no LLM | `agents/finance_specialist.py` |
+| Academic specialist | An LLM agent that picks one search tool | `agents/academic_specialist.py` |
+| Final responder | Turns the specialist's result into the reply | `agents/final_responder.py` |
+| MCP client and server | Typed tool calls, and the tools themselves | `mcp/` |
+| Checkpointer | Saves workflow state | `checkpointer.py` |
+
+## 2. What happens to every request
+
+`POST /api/v1/query` runs these steps in order. The checks come first, so a rejected request never
+reaches the workflow.
+
+```mermaid
+flowchart TD
+    Q[POST /api/v1/query] --> A{Signed in and allowed?}
+    A -->|no| E1[401 or 403]
+    A -->|yes| V{Valid body?}
+    V -->|no| E2[400 or 415]
+    V -->|yes| R{Within rate limit?}
+    R -->|no| E3[429]
+    R -->|yes| I{Input guardrail passes?}
+    I -->|no| E4[422]
+    I -->|yes| O{request_id free or<br/>already this user's?}
+    O -->|no| E5[404]
+    O -->|yes| G[Run the workflow<br/>thread_id = request_id]
+    G -->|paused| N[status: needs_input]
+    G -->|finished| S[Output guardrail] --> C[status: completed]
+```
+
+The browser creates a new `request_id` for each question. The same ID is used for the workflow's
+`thread_id`, for ownership, and to deliver any question from an MCP tool to the right browser.
+
+The workflow itself:
+
+```mermaid
+flowchart TD
+    START([start]) --> D[detect_intent<br/>supervisor]
+    D -->|finance| F[finance]
+    D -->|academic| A[academic]
+    D -->|clarification| C[clarification<br/>pauses the run]
+    D -->|unsupported| U[unsupported]
+    F -->|board choice needed| C
+    F -->|result ready| R[final_response]
+    A --> R
+    U --> R
+    C -->|general answer| D
+    C -->|board chosen| F
+    C -->|cancelled| R
+    R --> E([end])
+```
+
+## 3. Supervisor: how a question is routed
+
+The LLM classifies the question, then Python checks the result and makes the final decision. The
+supervisor makes one LLM call per pass. It never calls tools or answers the question.
+
+**1. The LLM extracts fields.** It must return a fixed JSON shape. For "CBSE class 10 fees for
+2026-2027":
+
+```json
+{
+  "intent": "finance",
+  "board": "CBSE",
+  "standard": "class 10",
+  "academic_year": "2026-2027",
+  "billing_frequency": "",
+  "clarification_question": ""
+}
+```
+
+Ollama enforces the shape with its `format` option, and Bedrock with a forced tool call. The
+temperature is 0, and the prompt says never to guess missing values.
+
+**2. Python validates it** (`_to_intent_decision`). Academic, clarification and unsupported intents
+pass straight through. Finance is checked further:
+
+| Finance question | Decision |
+|---|---|
+| Board, class and year present and valid | `finance`, one fee lookup |
+| Billing frequency given, but not all three fields | `finance`, a fee list |
+| No billing frequency, and a field is missing | `clarification`, asking for what is missing |
+| Invalid class or year | `clarification`, asking for a correction |
+
+Classes run from 1 to 10, and an academic year must be two consecutive years.
+
+**3. The graph picks the node** (`route` in `graph.py`) from the validated intent.
+
+## 4. Request flows
+
+### 4.1 Fee lookup
+
+*"What are the CBSE class 10 fees for 2026-2027?"*
+
+```mermaid
+sequenceDiagram
+    actor U as User
+    participant API
+    participant S as Supervisor
+    participant F as Finance specialist
+    participant M as MCP server
+    participant DB as PostgreSQL
+    participant R as Final responder
+
+    U->>API: Question + request_id
+    API->>S: Start the workflow
+    S->>S: LLM extracts, Python validates
+    S->>F: fee_lookup (board, class, year)
+    F->>M: get_fees
+    M->>DB: Read-only SELECT
+    DB-->>M: Fee rows
+    M-->>F: Items and total
+    F->>R: Result with evidence
+    R-->>API: Fee answer built by code
+    API-->>U: completed
+```
+
+Fee answers are formatted by code from the database values, so an LLM does not write the amounts.
+
+### 4.2 Missing details
+
+*"What are the class 10 fees?"*
+
+```mermaid
+sequenceDiagram
+    actor U as User
+    participant API
+    participant G as Workflow
+    participant DB as PostgreSQL
+
+    U->>API: Question
+    API->>G: Start the workflow
+    G->>G: Supervisor finds board and year missing
+    G->>DB: Save the paused state
+    G-->>API: interrupt(question)
+    API-->>U: needs_input
+    Note over U,DB: No request is held open while waiting
+    U->>API: POST /query/{request_id}/resume
+    API->>G: Command(resume=answer)
+    G->>DB: Load the saved state
+    G->>G: Supervisor runs again on question + answer
+    G-->>API: Continues as a fee lookup
+    API-->>U: completed
+```
+
+### 4.3 Choosing a board
+
+This pause comes from the finance specialist, in two cases:
+
+- **No exact board match:** similar boards have records for that class and year.
+- **Fee list across boards:** for example "Which fees are charged annually?" when several boards
+  match. The options then include all boards.
+
+The run pauses as in 4.2, but the chosen board is added to the saved request and the workflow goes
+straight back to `finance`, skipping the supervisor. Any other reply cancels the lookup. If there is
+only one similar board, "yes" also accepts it.
+
+A similar board is never used silently. The one shortcut is when the question already contains the
+full name of exactly one candidate.
+
+### 4.4 Syllabus question
+
+*"What topics are in class 8 science?"*
+
+1. The supervisor routes to `academic`.
+2. The academic agent's LLM picks `search_syllabus` or `search_book_recommendations`. Both call the
+   MCP tool `search_academic_documents`, with a different `document_type`.
+3. The server combines vector and keyword search, reranks the passages if reranking is enabled, and
+   returns the best ones.
+4. The tool result ends the agent's run, so its LLM does not write an answer.
+5. The final responder's LLM words the reply from those passages. Questions about an exact or
+   school-specific syllabus can get a fixed, limited-scope answer instead.
+
+### 4.5 Book question without a language
+
+*"Recommend maths books for class 9"*
+
+```mermaid
+sequenceDiagram
+    actor U as Browser
+    participant API
+    participant A as Academic specialist
+    participant M as MCP server
+    participant K as Question broker
+
+    U->>API: POST /query (stays open)
+    API->>A: Run the workflow
+    A->>M: search_academic_documents
+    M-->>A: Elicitation: English or Hindi?
+    A->>K: Store the question under request_id
+    loop Every 400 ms
+        U->>API: GET /elicitation/{request_id}
+    end
+    API-->>U: pending, with options
+    U->>API: POST /elicitation/{request_id}/answer
+    API->>K: Store the answer
+    K-->>M: Answer returned through the MCP client
+    M-->>A: Matching passages
+    A-->>API: Book answer
+    API-->>U: completed (the original request)
+```
+
+The final responder passes book answers through unchanged, so the warnings about edition and the
+school's own list are kept.
+
+### 4.6 Unsupported question
+
+*"What's the weather today?"* No specialist or tool runs. The final responder words a reply saying
+the system handles finance and academic questions.
+
+## 5. MCP: how specialists reach their tools
+
+| MCP role | In this project |
+|---|---|
+| Host | The FastAPI process, which runs the agents and owns the connection |
+| Client | The SDK `Client` held by `McpSession` (`mcp/session.py`) |
+| Server | A separate Python process running `mcp/server.py` |
+
+**There is one MCP client per API process.** `FeesMCPClient` and `AcademicMCPClient` look like two,
+but they are typed wrappers that share the same `McpSession`.
+
+```mermaid
+flowchart LR
+    F[Finance specialist] --> FC[FeesMCPClient]
+    A[Academic specialist] --> AC[AcademicMCPClient]
+    FC --> S[McpSession<br/>one SDK Client]
+    AC --> S
+    S <-->|stdio| M[MCP server]
+```
+
+The session connects at startup and stays open. If the server process dies, it reconnects and
+retries the call once, which is safe because every tool is read-only. With
+`MCP_PERSISTENT_SESSION=false`, each call starts its own server process. The server can also run over
+streamable HTTP, but the application's client always uses stdio.
+
+### Tools
+
+`@mcp.tool()` publishes a function as a tool. Its name, docstring and type hints become the tool's
+name, description and input schema.
+
+| Tool | Used by | Returns |
+|---|---|---|
+| `get_fees` | Finance | Fee items and total for one board, class and year |
+| `list_fees_by_frequency` | Finance | Fees for a billing frequency, with optional filters |
+| `search_academic_documents` | Academic | Matching syllabus or book passages |
+
+### Parameters the server fills in
+
+The caller does not send two of the parameters in the tool functions:
+
+- **`ctx`** gives the tool access to things created once at server startup, such as the database
+  pool and the embedder.
+- **`language`** in `search_academic_documents` is worked out by `resolve_book_language` before the
+  tool runs. If a book question names exactly one of English or Hindi, that is used. Otherwise the
+  user is asked. For syllabus searches it is ignored.
+
+## 6. Sharing context between agents
+
+Agents do not message each other. Each node reads the shared `SupportState` and returns the fields it
+wants to change, which LangGraph merges in.
+
+| Field | Written by | Read by |
+|---|---|---|
+| `query`, `user_id`, `request_id` | API | Supervisor, specialists, final responder |
+| `intent`, `fee_lookup`, `fee_listing` | Supervisor | Routing, finance |
+| `clarification_question`, `_mode`, `_options` | Supervisor, finance | Clarification |
+| `specialist_result` | Specialists, unsupported | Final responder |
+| `answer`, `limitations` | Final responder | API |
+
+`clarification` also updates `query`, `fee_lookup` or `fee_listing` with the user's answer.
+
+State belongs to one question. The next question gets a new `request_id`, so it starts empty.
+
+## 7. Checkpointing in PostgreSQL
+
+LangGraph saves the state after each step under the run's `thread_id`. By default this goes to the
+application's PostgreSQL database. `CHECKPOINT_BACKEND=memory` is only for tests and throwaway
+development.
+
+| Table | Holds |
+|---|---|
+| `checkpoints` | One row per saved step, linked to the previous one |
+| `checkpoint_blobs` | Larger state values, stored by version |
+| `checkpoint_writes` | Output of individual nodes, including interrupts and resume values |
+| `checkpoint_migrations` | Version of the checkpoint tables |
+
+Project types such as `FeeLookupRequest` are serialized with msgpack. **A new type stored in the
+state must be added to the allowlist in `checkpointer.py`.**
+
+| If the app stops | Result |
+|---|---|
+| While waiting for a clarification | Safe. The user can answer after the restart |
+| While a node is running | Saved steps remain, but nothing continues the run. The user asks again |
+| While waiting for a book language | The open request is lost. The user asks again |
+
+## 8. Two ways to ask the user a question
+
+| | LangGraph `interrupt()` | MCP elicitation |
+|---|---|---|
+| Asked by | The `clarification` node | An MCP tool |
+| Used for | Missing details, board choice | Book language |
+| Original HTTP request | Ends with `needs_input` | Stays open |
+| Answer goes to | `/query/{request_id}/resume` | `/elicitation/{request_id}/answer` |
+| Survives a restart | Yes, with PostgreSQL | No |
+| Time limit | None set in the code | 300 seconds |
+
+On resume, LangGraph runs the `clarification` node again from its first line, and this time
+`interrupt()` returns the user's answer. Code placed before `interrupt()` therefore runs twice and
+must be safe to repeat.
+
+With several API workers, elicitation answers can arrive at a different worker from the one waiting,
+so the questions and answers are also kept in PostgreSQL.
+
+If a client does not send its own `request_id`, there is no way to show it an elicitation question.
+The question is declined and the book search is cancelled.
+
+## 9. When something fails
+
+| Failure | What the user gets |
+|---|---|
+| Supervisor model unreachable or returns invalid output | `502` on a new question, `409` on a resume |
+| Model keeps failing, so its circuit is open | Immediate `503` with the remaining wait in `Retry-After` |
+| All model slots busy for too long | `503` with `Retry-After` |
+| MCP connection lost | One automatic retry |
+| Fee or academic tool still fails | A polite "could not retrieve" answer |
+| Final responder's model fails, is busy or has an open circuit | An answer built from the specialist's own text |
+| Output guardrail blocks the answer | A safe replacement message |
+
+### Circuit breaker for model calls
+
+The supervisor, academic agent and final responder make their model calls through a circuit breaker
+(`circuit_breaker.py`), so a model that is down does not make every user wait for a timeout.
+
+```mermaid
+stateDiagram-v2
+    direction LR
+    [*] --> Closed
+    Closed --> Open: 5 outages in a row
+    Open --> HalfOpen: after 30 seconds
+    HalfOpen --> Closed: test call succeeds
+    HalfOpen --> Open: test call fails
+```
+
+- **What counts:** timeouts, connection errors, throttling and 5xx responses. Invalid model output and
+  other 4xx errors do not, because the service did respond.
+- **Scope:** one breaker per provider and model in each API process. Roles using the same model share it.
+- **Retries:** the supervisor's two Ollama attempts count as one failure.
+- **Not covered:** embeddings, reranking and guardrail calls.
+
+## 10. Known limitations
+
+- **One intent per question.** "What are the class 10 fees and syllabus?" goes to one specialist, so
+  part of it may go unanswered.
+- **No routing confidence check.** If the supervisor picks the wrong specialist, nothing corrects it.
+- **No memory between questions.** A follow-up such as "and for class 9?" has no context. This needs a
+  conversation ID, message history, and clearing of per-question fields.
+- **Academic follow-ups do not pause.** When the academic specialist needs more detail, its question
+  is returned as a completed answer, and the user has to ask again in full.
+- **No recovery of a run that crashed mid-step.** This would need a retry endpoint that continues from
+  the last checkpoint.
+- **Checkpoints are never deleted.** Add a scheduled cleanup before production.
