@@ -572,6 +572,33 @@ flowchart LR
 
 It uses only the academic cases that list expected pages and, for books, a specific language.
 
+### Reading the scores: hit@k and MRR
+
+Search returns a ranked list of passages. Both scores look at where the first correct one appears.
+They run from 0 to 1, and higher is better.
+
+- **hit@k:** the share of questions with a correct passage in the first k results.
+- **MRR (Mean Reciprocal Rank):** each question scores 1 ÷ the position of its first correct passage,
+  or 0 if there is none. MRR is the average.
+
+Example with three questions and k = 4:
+
+| Question | First correct passage | hit@4 | hit@1 | Reciprocal rank |
+|---|---|---|---|---|
+| A | Position 1 | 1 | 1 | 1.0 |
+| B | Position 3 | 1 | 0 | 0.33 |
+| C | Not found | 0 | 0 | 0 |
+| **Average** | | **0.67** | **0.33** | **MRR = 0.44** |
+
+| Result | Meaning | Where to look |
+|---|---|---|
+| Low hit@k | Search misses the right pages | Chunking, embeddings, hybrid search |
+| High hit@k, low MRR | The right page is found but ranked too low | Reranking |
+
+A passage counts as correct when its page range overlaps an expected page. The eval does not check
+that the text answers the question. The dataset is small, so one question can move a score
+noticeably. Do not read much into small differences between strategies.
+
 ## 11. Known limitations
 
 - **One request per topic.** A question can combine fees and academics, but not two fee lookups, such as
