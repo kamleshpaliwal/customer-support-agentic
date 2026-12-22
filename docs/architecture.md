@@ -344,15 +344,21 @@ outside it. It defines three roles:
 | Client | The connector inside the host. Each client holds one connection to one server | The SDK `Client` held by `McpSession` (`mcp/session.py`) |
 | Server | The program that offers the tools and runs them when called | A separate Python process running `mcp/server.py` |
 
-**Why not call the functions directly?** That would work and be simpler, but MCP gives us:
+### Why MCP instead of a direct function call or an API call?
 
-- **A clear boundary.** Specialists can only use the published tools, with typed inputs. They do not
-  write SQL or query the fee and document tables themselves.
-- **Reuse.** Another MCP host, such as the MCP Inspector, can use the same tools without new code.
-- **Questions to the user.** A tool can pause and ask the user something (elicitation), as in the
-  book language question.
+All three would work. They differ in what we would have to build and maintain ourselves:
 
-The cost is a second process to run and a connection to manage.
+| | Direct function call | Our own HTTP API | MCP (what we use) |
+|---|---|---|---|
+| Boundary | None: agents and data code share one process | Separate service | Separate process |
+| Tool description and input schema | Not published | Published in the API's own format | Published in a standard format, from the function's docstring and type hints |
+| Use by other AI applications | Only by importing our code | Each one needs code for our API | Any MCP host can connect |
+| Asking the user a question mid-call | Custom code | Custom callback or polling protocol | Built in (elicitation), used for the book language question |
+| Cost | Lowest: no extra process | A service to host and secure | A second process and a connection to manage |
+
+**In short:** a direct call is the simplest choice for one small application. We use MCP because it
+keeps the agents away from SQL and the database tables, lets other MCP hosts such as the MCP
+Inspector use the same tools, and lets a tool ask the user a question while it is running.
 
 **There is one MCP client per API process.** `FeesMCPClient` and `AcademicMCPClient` look like two,
 but they are typed wrappers that share the same `McpSession`.
