@@ -112,6 +112,7 @@ money or a decision), or `both`.
 
 ## D. Change log
 
+- 2026-12-22: `docs/architecture.md` now covers fee lists, unclear questions, empty results and `tool_failed`.
 - 2026-12-22: failed fee tool calls are logged, and completed responses carry a `tool_failed` flag.
 - 2026-12-22: mixed fee and academic questions are answered in one reply; invented billing frequencies are ignored. Local supervisor routing: 44/45 cases (was 32/36).
 - 2026-12-22: added a circuit breaker around model calls, with 24 unit tests.

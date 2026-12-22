@@ -261,6 +261,9 @@ sequenceDiagram
 The final responder passes book answers through unchanged, so the warnings about edition and the
 school's own list are kept.
 
+**If the question names one language**, such as *"Recommend Hindi books for class 5"*, the MCP server
+uses it and asks nothing. The search runs straight away and the rest of the flow is the same.
+
 ### 4.6 Unsupported question
 
 *"What's the weather today?"* No specialist or tool runs. The final responder words a reply saying
@@ -293,6 +296,42 @@ sequenceDiagram
 - **Pauses:** the academic part is kept in the state while the user supplies fee details. If they
   cancel a board choice, the academic part is still answered.
 - **Partial failure:** if one part cannot be answered, its message appears next to the other answer.
+
+### 4.8 Fee list by billing frequency
+
+*"Which DEMO-CBSE fees are charged annually?"*
+
+1. The supervisor extracts the billing frequency. Board, class and year are optional filters here, so
+   missing ones are not asked for.
+2. The finance specialist calls `list_fees_by_frequency`.
+3. If no board was given and several match, the run pauses for a board choice (4.3).
+4. Code formats the list from the database values. The number of records is capped. A longer list says
+   how many are shown and suggests naming a board, class or year.
+
+If the question gives a frequency and also a board, class and year, it is a normal fee lookup (4.1).
+
+### 4.9 Unclear question
+
+What happens depends on which agent finds the question unclear:
+
+| Unclear between | Example | What happens |
+|---|---|---|
+| Finance and academics | *"Tell me about class 8"* | The supervisor chooses `clarification` and the run pauses as in 4.2. The reply is added to the question and the supervisor runs again |
+| Syllabus and books | *"Help me with class 8 maths"* | The academic agent calls no tool and asks which one is meant. This is returned as `completed`, so the user has to ask again in full |
+
+The LLM makes this judgement, so the examples may not always be routed this way.
+
+### 4.10 Nothing found
+
+The search worked but had no match. This is a `completed` answer, not a failure (see section 9).
+
+| Question | What the user gets |
+|---|---|
+| Fee lookup, similar boards have records | A board choice (4.3) |
+| Fee lookup, no similar boards | A message that no record was found |
+| Fee list | A message that no records match the filters |
+| Syllabus | A message that the guide has no relevant answer, and to check with the school |
+| Books | A request for the class, subject and language, or to check the school's list |
 
 ## 5. MCP: how specialists reach their tools
 
@@ -413,6 +452,16 @@ The question is declined and the book search is cancelled.
 | Fee or academic tool still fails | A polite "could not retrieve" answer |
 | Final responder's model fails, is busy or has an open circuit | An answer built from the specialist's own text |
 | Output guardrail blocks the answer | A safe replacement message |
+
+**`tool_failed`.** A failed fee or academic tool still returns `200` with `status: completed`. The
+response field `tool_failed` tells it apart from a real answer:
+
+- It is `true` when an MCP tool call failed. In a mixed question, one failed part is enough.
+- It is `false` when nothing was found, because the tool did work.
+- It is also `false` when the academic agent's own model fails or is busy, even though the user may
+  get a similar apology.
+
+The full error is written to the server log.
 
 ### Circuit breaker for model calls
 
