@@ -85,17 +85,19 @@ The workflow itself:
 ```mermaid
 flowchart TD
     START([start]) --> D[detect_intent<br/>supervisor]
-    D -->|finance| F[finance]
+    D -->|finance or both| F[finance]
     D -->|academic| A[academic]
     D -->|clarification| C[clarification<br/>pauses the run]
     D -->|unsupported| U[unsupported]
     F -->|board choice needed| C
     F -->|result ready| R[final_response]
+    F -->|mixed question| A
     A --> R
     U --> R
     C -->|general answer| D
     C -->|board chosen| F
     C -->|cancelled| R
+    C -->|cancelled, mixed question| A
     R --> E([end])
 ```
 
@@ -114,6 +116,7 @@ supervisor makes one LLM call per pass. It never calls tools or answers the ques
   "standard": "class 10",
   "academic_year": "2026-2027",
   "billing_frequency": "",
+  "academic_query": "",
   "clarification_question": ""
 }
 ```
@@ -130,6 +133,12 @@ pass straight through. Finance is checked further:
 | Billing frequency given, but not all three fields | `finance`, a fee list |
 | No billing frequency, and a field is missing | `clarification`, asking for what is missing |
 | Invalid class or year | `clarification`, asking for a correction |
+
+`both` is for a question with a fee part and an academic part. It gets the same fee checks, and
+`academic_query` holds the academic part as a complete question.
+
+Code also corrects two mistakes the small local model makes: a billing frequency the question never
+mentions is ignored, and `both` without a separate academic part is treated as `finance`.
 
 Classes run from 1 to 10, and an academic year must be two consecutive years.
 
@@ -257,6 +266,34 @@ school's own list are kept.
 *"What's the weather today?"* No specialist or tool runs. The final responder words a reply saying
 the system handles finance and academic questions.
 
+### 4.7 Fees and academics in one question
+
+*"What is the tuition fee for DEMO-CBSE Class 8 in 2026-2027, and what is taught in science?"*
+
+```mermaid
+sequenceDiagram
+    actor U as User
+    participant S as Supervisor
+    participant F as Finance specialist
+    participant A as Academic specialist
+    participant R as Final responder
+
+    U->>S: Question
+    S->>S: Split into fee fields and academic_query
+    S->>F: board, class, year
+    Note over F: Pauses first if fee details are missing
+    F->>A: finance_result saved in the state
+    A->>A: Search using academic_query only
+    A->>R: Both results
+    R-->>U: "Fees" and "Academics" sections
+```
+
+- **One after the other:** a fee lookup takes milliseconds, so running in parallel would save almost
+  nothing, and any fee question to the user is settled before the slower search.
+- **Pauses:** the academic part is kept in the state while the user supplies fee details. If they
+  cancel a board choice, the academic part is still answered.
+- **Partial failure:** if one part cannot be answered, its message appears next to the other answer.
+
 ## 5. MCP: how specialists reach their tools
 
 | MCP role | In this project |
@@ -313,6 +350,8 @@ wants to change, which LangGraph merges in.
 | `query`, `user_id`, `request_id` | API | Supervisor, specialists, final responder |
 | `intent`, `fee_lookup`, `fee_listing` | Supervisor | Routing, finance |
 | `clarification_question`, `_mode`, `_options` | Supervisor, finance | Clarification |
+| `academic_query` | Supervisor | Academic specialist (mixed questions only) |
+| `finance_result` | Finance (mixed questions only) | Final responder |
 | `specialist_result` | Specialists, unsupported | Final responder |
 | `answer`, `limitations` | Final responder | API |
 
@@ -398,8 +437,8 @@ stateDiagram-v2
 
 ## 10. Known limitations
 
-- **One intent per question.** "What are the class 10 fees and syllabus?" goes to one specialist, so
-  part of it may go unanswered.
+- **One request per topic.** A question can combine fees and academics, but not two fee lookups, such as
+  the fees for classes 9 and 10.
 - **No routing confidence check.** If the supervisor picks the wrong specialist, nothing corrects it.
 - **No memory between questions.** A follow-up such as "and for class 9?" has no context. This needs a
   conversation ID, message history, and clearing of per-question fields.

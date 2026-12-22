@@ -14,6 +14,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
 
+from support_agents.limits import ServiceBusyError
 from support_agents.schemas import (
     ALL_BOARDS,
     FeeListingRequest,
@@ -21,6 +22,7 @@ from support_agents.schemas import (
     Intent,
     IntentDecision,
     SpecialistResult,
+    with_class,
 )
 
 
@@ -63,10 +65,26 @@ class SupportState(TypedDict, total=False):
     clarification_options: list[str]
     fee_lookup: FeeLookupRequest | None
     fee_listing: FeeListingRequest | None
+    academic_query: str | None  # academic part of a question that also asks about fees
+    finance_result: SpecialistResult  # fee part of the answer when the intent is BOTH
     specialist_result: SpecialistResult
     answer: str
     limitations: list[str]
     node_timings_ms: dict[str, float]
+
+
+def _academic_part(state: SupportState) -> str:
+    if state["intent"] == Intent.BOTH:
+        return state.get("academic_query") or state["query"]
+    return state["query"]
+
+
+def _fee_result_key(state: SupportState) -> str:
+    return "finance_result" if state["intent"] == Intent.BOTH else "specialist_result"
+
+
+def _after_fees(state: SupportState) -> str:
+    return "academic" if state["intent"] == Intent.BOTH else "final_response"
 
 
 def build_support_graph(dependencies: GraphDependencies, checkpointer=None):
@@ -81,8 +99,21 @@ def build_support_graph(dependencies: GraphDependencies, checkpointer=None):
         decision = await dependencies.intent_detector.detect(state["query"])
         timings = dict(state.get("node_timings_ms", {}))
         timings["detect_intent"] = round((perf_counter() - started) * 1000, 1)
+        intent = decision.intent
+        academic_query = decision.academic_query
+        earlier_part = state.get("academic_query")
+        if earlier_part and academic_query is None:
+            # This pass follows a clarification. The reply was about the fee details, so do not
+            # lose the academic part found before the pause.
+            if intent == Intent.FINANCE:
+                request = decision.fee_lookup or decision.fee_listing
+                intent = Intent.BOTH
+                academic_query = with_class(earlier_part, request.standard if request else None)
+            elif intent == Intent.CLARIFICATION:
+                academic_query = earlier_part
         return {
-            "intent": decision.intent,
+            "intent": intent,
+            "academic_query": academic_query,
             "clarification_question": decision.clarification_question,
             "fee_lookup": decision.fee_lookup,
             "fee_listing": decision.fee_listing,
@@ -101,7 +132,7 @@ def build_support_graph(dependencies: GraphDependencies, checkpointer=None):
         timings = dict(state.get("node_timings_ms", {}))
         timings["finance"] = round((perf_counter() - started) * 1000, 1)
         update: dict[str, object] = {
-            "specialist_result": result,
+            _fee_result_key(state): result,
             "node_timings_ms": timings,
             "clarification_question": None,
             "clarification_mode": None,
@@ -123,16 +154,26 @@ def build_support_graph(dependencies: GraphDependencies, checkpointer=None):
 
     async def academic(state: SupportState) -> dict[str, object]:
         started = perf_counter()
-        result = await dependencies.academic_specialist.respond(
-            state["query"],
-            user_id=state["user_id"],
-            fee_lookup=None,
-            request_id=(
-                state.get("request_id")
-                if state.get("allow_mcp_elicitation", False)
-                else None
-            ),
-        )
+        try:
+            result = await dependencies.academic_specialist.respond(
+                _academic_part(state),
+                user_id=state["user_id"],
+                fee_lookup=None,
+                request_id=(
+                    state.get("request_id")
+                    if state.get("allow_mcp_elicitation", False)
+                    else None
+                ),
+            )
+        except ServiceBusyError:
+            if state["intent"] != Intent.BOTH:
+                raise
+            # The fee part is already answered; do not throw it away.
+            result = SpecialistResult(
+                specialist="academic",
+                answer="I could not look this up right now. Please ask it again in a moment.",
+                limitations=["The academic part of the question was not answered."],
+            )
         timings = dict(state.get("node_timings_ms", {}))
         timings["academic"] = round((perf_counter() - started) * 1000, 1)
         return {"specialist_result": result, "node_timings_ms": timings}
@@ -171,9 +212,9 @@ def build_support_graph(dependencies: GraphDependencies, checkpointer=None):
                     },
                 )
             return Command(
-                goto="final_response",
+                goto=_after_fees(state),
                 update={
-                    "specialist_result": SpecialistResult(
+                    _fee_result_key(state): SpecialistResult(
                         specialist="finance",
                         answer=(
                             "Understood. I cancelled the fee list. "
@@ -224,9 +265,9 @@ def build_support_graph(dependencies: GraphDependencies, checkpointer=None):
                 limitations=["No fee record was queried for a similar board without confirmation."],
             )
             return Command(
-                goto="final_response",
+                goto=_after_fees(state),
                 update={
-                    "specialist_result": result,
+                    _fee_result_key(state): result,
                     "clarification_question": None,
                     "clarification_mode": None,
                     "clarification_options": [],
@@ -252,28 +293,43 @@ def build_support_graph(dependencies: GraphDependencies, checkpointer=None):
         )
         return {"specialist_result": result}
 
+    async def render_part(query: str, result: SpecialistResult) -> str:
+        # Without evidence there is nothing to word, and a model could confuse the two parts.
+        if not result.evidence:
+            return result.answer
+        return await dependencies.final_responder.render(query, result)
+
     async def final_response(state: SupportState) -> dict[str, object]:
         started = perf_counter()
         result = state["specialist_result"]
-        answer = await dependencies.final_responder.render(state["query"], result)
+        limitations = result.limitations
+        if state["intent"] == Intent.BOTH:
+            fees = state["finance_result"]
+            fee_answer = await render_part(state["query"], fees)
+            academic_answer = await render_part(_academic_part(state), result)
+            answer = f"Fees\n{fee_answer}\n\nAcademics\n{academic_answer}"
+            limitations = [*fees.limitations, *result.limitations]
+        else:
+            answer = await dependencies.final_responder.render(state["query"], result)
         timings = dict(state.get("node_timings_ms", {}))
         timings["final_response"] = round((perf_counter() - started) * 1000, 1)
         return {
             "answer": answer,
-            "limitations": result.limitations,
+            "limitations": limitations,
             "node_timings_ms": timings,
         }
 
     def route(state: SupportState) -> str:
         return {
             Intent.FINANCE: "finance",
+            Intent.BOTH: "finance",  # then academic, see route_after_finance
             Intent.ACADEMIC: "academic",
             Intent.CLARIFICATION: "clarification",
             Intent.UNSUPPORTED: "unsupported",
         }[Intent(state["intent"])]
 
     def route_after_finance(state: SupportState) -> str:
-        return "clarification" if state.get("clarification_question") else "final_response"
+        return "clarification" if state.get("clarification_question") else _after_fees(state)
 
     builder = StateGraph(SupportState)
     builder.add_node("detect_intent", detect_intent)
@@ -296,7 +352,11 @@ def build_support_graph(dependencies: GraphDependencies, checkpointer=None):
     builder.add_conditional_edges(
         "finance",
         route_after_finance,
-        {"clarification": "clarification", "final_response": "final_response"},
+        {
+            "clarification": "clarification",
+            "academic": "academic",
+            "final_response": "final_response",
+        },
     )
     for node in ("academic", "unsupported"):
         builder.add_edge(node, "final_response")

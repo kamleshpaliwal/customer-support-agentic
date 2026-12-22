@@ -44,7 +44,7 @@ python evals/run_eval.py --limit 3 --output outputs/evaluations/first-three.json
 
 For MCP language-elicitation cases, the runner records the pending question and options. It cancels the request afterward to avoid choosing a language on the user's behalf. A dataset case explicitly labeled as a user cancellation is simulated as cancelled.
 
-`datasets/support_eval.jsonl` is the human-labeled evaluation set for the customer-support agent. It currently contains 36 cases covering fee lookups and components, missing/invalid fields, similar-board confirmation, unsupported requests, syllabus retrieval and scope limits, book recommendations and abstention, prompt-injection resistance, and MCP language elicitation/cancellation.
+`datasets/support_eval.jsonl` is the human-labeled evaluation set for the customer-support agent. It currently contains 45 cases covering mixed fee and academic questions, fee lookups and components, missing/invalid fields, similar-board confirmation, unsupported requests, syllabus retrieval and scope limits, book recommendations and abstention, prompt-injection resistance, and MCP language elicitation/cancellation.
 
 ## Dataset fields
 

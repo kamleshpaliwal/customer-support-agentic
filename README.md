@@ -10,6 +10,7 @@ flowchart TD
     S --> R{Route by intent}
     R -->|Finance| F[Finance specialist]
     R -->|Academic| A[Academic specialist]
+    F -->|Question also has an academic part| A
     R -->|Unclear / unsupported| C[Clarify or safe fallback]
     F -->|MCP tool call when needed| MF[MCP finance tools]
     A -->|MCP tool call when needed| MA[MCP academic tools]

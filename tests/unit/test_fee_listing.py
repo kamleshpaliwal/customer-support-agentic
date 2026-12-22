@@ -66,34 +66,38 @@ def extraction(**overrides) -> _RoutingExtraction:
 
 # ---------- routing
 
+LISTING_QUESTION = "Which fees are charged annually?"
+
+
 def test_a_frequency_question_needs_no_board_class_or_year():
-    decision = _to_intent_decision(extraction())
+    decision = _to_intent_decision(extraction(), LISTING_QUESTION)
     assert decision.intent is Intent.FINANCE
     assert decision.fee_listing == FeeListingRequest(billing_frequency="annual")
     assert decision.fee_lookup is None and decision.clarification_question is None
 
 
 def test_filters_that_are_stated_are_kept():
-    decision = _to_intent_decision(extraction(board="DEMO-CBSE", standard="5"))
+    decision = _to_intent_decision(extraction(board="DEMO-CBSE", standard="5"), LISTING_QUESTION)
     assert decision.fee_listing.board == "DEMO-CBSE"
     assert decision.fee_listing.standard == "Class 5"
 
 
 def test_board_class_and_year_together_stay_a_specific_lookup():
     decision = _to_intent_decision(
-        extraction(board="DEMO-CBSE", standard="5", academic_year="2026-2027")
+        extraction(board="DEMO-CBSE", standard="5", academic_year="2026-2027"),
+        LISTING_QUESTION,
     )
     assert decision.fee_lookup is not None and decision.fee_listing is None
 
 
 def test_an_invalid_standard_is_clarified_not_guessed():
-    decision = _to_intent_decision(extraction(standard="11"))
+    decision = _to_intent_decision(extraction(standard="11"), LISTING_QUESTION)
     assert decision.intent is Intent.CLARIFICATION
     assert "standard" in decision.clarification_question
 
 
 def test_no_frequency_keeps_the_old_behaviour():
-    decision = _to_intent_decision(extraction(billing_frequency=""))
+    decision = _to_intent_decision(extraction(billing_frequency=""), LISTING_QUESTION)
     assert decision.intent is Intent.CLARIFICATION  # still asks for board, class and year
 
 

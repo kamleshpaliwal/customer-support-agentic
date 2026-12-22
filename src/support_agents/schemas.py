@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field, field_validator
 class Intent(StrEnum):
     FINANCE = "finance"
     ACADEMIC = "academic"
+    BOTH = "both"  # one question with a fee part and an academic part
     CLARIFICATION = "clarification"
     UNSUPPORTED = "unsupported"
 
@@ -81,6 +82,22 @@ class IntentDecision(BaseModel):
     clarification_question: str | None = None
     fee_lookup: FeeLookupRequest | None = None
     fee_listing: FeeListingRequest | None = None
+    academic_query: str | None = Field(
+        default=None, description="Only the academic part of a question that also asks about fees."
+    )
+
+
+def with_class(academic_query: str, standard: str | None) -> str:
+    """Name the class in the academic part when the user only stated it next to the fees."""
+    standard = (standard or "").strip()
+    if not standard or re.search(
+        r"\b(?:class|standard|grade|std)\b\.?\s*\d|\b\d{1,2}(?:st|nd|rd|th)\b",
+        academic_query,
+        re.IGNORECASE,
+    ):
+        return academic_query
+    label = f"Class {standard}" if standard.isdigit() else standard
+    return f"{academic_query} ({label})"
 
 
 class Evidence(BaseModel):

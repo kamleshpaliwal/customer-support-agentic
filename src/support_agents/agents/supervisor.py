@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 from typing import Any, Literal
 from urllib.error import URLError
 from urllib.request import Request, urlopen
@@ -22,6 +23,7 @@ from support_agents.schemas import (
     FeeLookupRequest,
     Intent,
     IntentDecision,
+    with_class,
 )
 from support_agents.settings import Settings, get_settings
 
@@ -58,6 +60,13 @@ ROUTING_SCHEMA = {
                 "(annually, monthly, quarterly, per term, one-time); otherwise empty string."
             ),
         },
+        "academic_query": {
+            "type": "string",
+            "description": (
+                "Only for intent both: the academic part rewritten as a complete question, "
+                "without the fee part. Otherwise empty string."
+            ),
+        },
         "clarification_question": {
             "type": "string",
             "description": "Short clarification for an unclear request, or empty string.",
@@ -69,19 +78,31 @@ ROUTING_SCHEMA = {
         "standard",
         "academic_year",
         "billing_frequency",
+        "academic_query",
         "clarification_question",
     ],
     "additionalProperties": False,
 }
 
 SYSTEM_PROMPT = """You are the intent detector for a school customer-support system.
-Classify each user request as exactly one of: finance, academic, clarification, unsupported.
+Classify each user request as exactly one of: finance, academic, both, clarification,
+unsupported.
 Finance includes tuition, fee schedules, charges, payment, refunds, or fee due dates.
-Academic includes curriculum, subjects, exams, grading, classes, and academic policies.
+Academic includes curriculum, subjects, exams, grading, classes, textbooks, book
+recommendations, and academic policies. An academic question never needs a board or academic
+year, so do not choose clarification because they are missing.
+Use both only when the user asks two separate things: a fee question and an academic question.
+For example, "What are the Class 7 fees, and which subjects are taught?" is both. Mentioning a
+class, subject, book or exam inside a fee question does not make it both: "What is the exam fee
+for Class 7?" is finance. A question with no request about fees is never both.
 Use clarification when the request is ambiguous between supported intents. Use unsupported
 when it is clearly outside both areas.
 
-For a finance request, extract board, standard, and academic_year only when stated by the user
+For both, set academic_query to the academic part as a complete question that names the class
+and subject if stated, for example "Which subjects are taught in Class 7?", and leave out
+the fee part. For every other intent leave academic_query as an empty string.
+
+For a finance or both request, extract board, standard, and academic_year only when stated by the user
 or unambiguously included in the current request. Never guess missing values. Put an empty
 string for any missing value. Return academic_year only in YYYY-YYYY form. If the user gives
 an invalid or incomplete year, leave it empty and ask for the full academic year.
@@ -107,6 +128,7 @@ class _RoutingExtraction(BaseModel):
     standard: str = Field(max_length=30)
     academic_year: str = Field(max_length=9)
     billing_frequency: Literal["annual", "monthly", "quarterly", "term", "one_time", ""] = ""
+    academic_query: str = Field(default="", max_length=1000)
     clarification_question: str = Field(max_length=500)
 
 
@@ -114,9 +136,52 @@ class IntentDetectionError(RuntimeError):
     """Raised when the configured model cannot return a valid routing decision."""
 
 
-def _to_intent_decision(extracted: _RoutingExtraction) -> IntentDecision:
+# Words that state how often a fee is charged. "Academic year" does not.
+_STATES_FREQUENCY = re.compile(
+    r"annual|(?<!academic )\byear(?:s|ly)?\b|month|quarter|\bterm|semester|"
+    r"one[\s-]?time|\bonce\b|\bfrequen",
+    re.IGNORECASE,
+)
+
+
+def _same_text(first: str, second: str) -> bool:
+    return re.findall(r"\w+", first.casefold()) == re.findall(r"\w+", second.casefold())
+
+
+def _correct_extraction(extracted: _RoutingExtraction, query: str) -> _RoutingExtraction:
+    """Undo two mistakes small models make, by comparing the extraction with the question."""
+    updates: dict[str, object] = {}
+    if extracted.billing_frequency and not _STATES_FREQUENCY.search(query):
+        # An invented frequency would turn an incomplete lookup into a fee list.
+        updates["billing_frequency"] = ""
+    academic_query = extracted.academic_query.strip()
+    if extracted.intent is Intent.BOTH and (
+        not academic_query or _same_text(academic_query, query)
+    ):
+        # No separate academic part was found, so there is only one question: the fee question.
+        updates["intent"] = Intent.FINANCE
+    return extracted.model_copy(update=updates)
+
+
+def _to_intent_decision(extracted: _RoutingExtraction, query: str) -> IntentDecision:
+    """Validate the model's extraction against the question it came from."""
+    extracted = _correct_extraction(extracted, query)
     if extracted.intent is Intent.FINANCE:
         return _finance_decision(extracted)
+    if extracted.intent is Intent.BOTH:
+        # Same checks as a fee question. The academic part is kept even when fee details are
+        # missing, so it is still answered after the user supplies them.
+        decision = _finance_decision(extracted)
+        return decision.model_copy(
+            update={
+                "intent": (
+                    Intent.BOTH if decision.intent is Intent.FINANCE else decision.intent
+                ),
+                "academic_query": with_class(
+                    extracted.academic_query.strip(), extracted.standard
+                ),
+            }
+        )
 
     return IntentDecision(
         intent=extracted.intent,
@@ -237,7 +302,7 @@ class OllamaIntentDetector:
             ) from error
         except Exception as error:
             raise IntentDetectionError("Could not complete local Ollama intent detection.") from error
-        return _to_intent_decision(extracted)
+        return _to_intent_decision(extracted, query)
 
     @retry(
         max_attempts=2,
@@ -255,7 +320,7 @@ class OllamaIntentDetector:
                     {"role": "system", "content": SYSTEM_PROMPT},
                     {"role": "user", "content": query},
                 ],
-                "options": {"temperature": 0, "num_predict": 256},
+                "options": {"temperature": 0, "num_predict": 384},
             }
         ).encode("utf-8")
         request = Request(
@@ -321,7 +386,7 @@ class BedrockIntentDetector:
             raise IntentDetectionError(f"Bedrock intent detection failed ({code}).") from error
         except Exception as error:
             raise IntentDetectionError("Could not complete Bedrock intent detection.") from error
-        return _to_intent_decision(extracted)
+        return _to_intent_decision(extracted, query)
 
     def _classify(self, query: str) -> dict[str, Any]:
         response = self._client.converse(

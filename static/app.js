@@ -96,13 +96,17 @@ for (const button of tabButtons) {
   });
 }
 
+function intentLabel(intent) {
+  return intent === "both" ? "finance & academic" : intent;
+}
+
 function showResponse(data) {
   pendingRequestId = null;
   inputRequestKind = null;
   visibleMcpElicitationId = null;
   clarificationForm.hidden = true;
   responseAnswer.textContent = data.answer || "The assistant returned an empty response.";
-  intentBadge.textContent = data.intent || activeTopic;
+  intentBadge.textContent = intentLabel(data.intent) || activeTopic;
   intentBadge.hidden = !data.intent;
   limitations.replaceChildren();
   const notes = Array.isArray(data.limitations) ? data.limitations : [];
@@ -121,7 +125,7 @@ function showClarification(data) {
   pendingRequestId = data.request_id;
   inputRequestKind = "langgraph";
   responseAnswer.textContent = data.question || "Please clarify your request.";
-  intentBadge.textContent = data.intent || "clarification";
+  intentBadge.textContent = intentLabel(data.intent) || "clarification";
   intentBadge.hidden = false;
   limitations.replaceChildren();
   limitations.hidden = true;

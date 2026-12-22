@@ -20,6 +20,7 @@ from support_agents.agents.finance_specialist import FinanceSpecialist
 from support_agents.agents.supervisor import create_intent_detector
 from support_agents.graph import GraphDependencies, build_support_graph
 from support_agents.mcp.elicitation import get_elicitation_broker
+from support_agents.schemas import Intent
 from support_agents.settings import PROJECT_ROOT, configure_langsmith_tracing, get_settings
 
 DATASET_PATH = PROJECT_ROOT / "evals" / "datasets" / "support_eval.jsonl"
@@ -131,6 +132,16 @@ async def _invoke_case(graph, case: EvaluationCase, timeout_seconds: int) -> dic
     if hasattr(specialist, "model_dump"):
         specialist = specialist.model_dump(mode="json")
     specialist = specialist or {}
+    if state.get("intent") == Intent.BOTH and "finance_result" in state:
+        # Score a mixed question on both parts. Fee calls go last: the argument check uses the
+        # final call.
+        fees = state["finance_result"].model_dump(mode="json")
+        specialist = {
+            **fees,
+            **specialist,
+            "tool_calls": specialist.get("tool_calls", []) + fees["tool_calls"],
+            "evidence": fees["evidence"] + specialist.get("evidence", []),
+        }
     interrupt_values = state.get("__interrupt__", ())
     interrupt_value = interrupt_values[0].value if interrupt_values else None
     intent = state.get("intent")
@@ -332,6 +343,13 @@ def _action_check(case: EvaluationCase, actual: dict[str, Any]) -> bool:
         return _abstention_correct(actual)
     if action == "skip_language_elicitation_then_search":
         return not actual.get("mcp_elicitation") and bool(evidence)
+    if action == "answer_both_parts":
+        fee_evidence = [item for item in evidence if item["source"].startswith("MCP ")]
+        return (
+            actual.get("intent") == "both"
+            and bool(fee_evidence)
+            and len(evidence) > len(fee_evidence)
+        )
     if action == "answer_from_tool":
         return actual.get("intent") == "finance" and bool(calls) and bool(evidence)
     if action.startswith(("answer_", "search_and_answer_", "abstain_from_")):
