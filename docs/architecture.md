@@ -386,8 +386,14 @@ flowchart LR
 ```
 
 The session connects at startup and stays open. If the server process dies, it reconnects and
-retries the call once, which is safe because every tool is read-only. With
-`MCP_PERSISTENT_SESSION=false`, each call starts its own server process.
+retries the call once, which is safe because every tool is read-only.
+
+There is more than one client in only two cases:
+
+- **Several API workers.** Each worker is its own API process, so `--workers 4` means 4 clients and
+  4 server processes.
+- **`MCP_PERSISTENT_SESSION=false`** (the default is `true`). Each tool call opens its own client and
+  server process, then closes them.
 
 ### Connection types: stdio and Streamable HTTP
 
