@@ -70,11 +70,13 @@ class FinanceSpecialist:
                     )
                     result = await self.fees_client.get_fees(fee_lookup)
         except FeeMCPClientError as error:
+            logger.exception("Fee lookup over MCP failed")
             return SpecialistResult(
                 specialist="finance",
                 answer="I could not retrieve the fee records right now.",
                 tool_calls=tool_calls,
                 limitations=[str(error)],
+                tool_failed=True,
             )
 
         if not result.found:
@@ -151,11 +153,13 @@ class FinanceSpecialist:
         try:
             result = await self.fees_client.list_fees(listing)
         except FeeMCPClientError as error:
+            logger.exception("Fee listing over MCP failed")
             return SpecialistResult(
                 specialist="finance",
                 answer="I could not retrieve the fee records right now.",
                 tool_calls=tool_calls,
                 limitations=[str(error)],
+                tool_failed=True,
             )
 
         if not result.items:

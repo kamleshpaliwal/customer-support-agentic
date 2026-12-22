@@ -353,7 +353,7 @@ wants to change, which LangGraph merges in.
 | `academic_query` | Supervisor | Academic specialist (mixed questions only) |
 | `finance_result` | Finance (mixed questions only) | Final responder |
 | `specialist_result` | Specialists, unsupported | Final responder |
-| `answer`, `limitations` | Final responder | API |
+| `answer`, `limitations`, `tool_failed` | Final responder | API |
 
 `clarification` also updates `query`, `fee_lookup` or `fee_listing` with the user's answer.
 

@@ -70,6 +70,7 @@ class SupportState(TypedDict, total=False):
     specialist_result: SpecialistResult
     answer: str
     limitations: list[str]
+    tool_failed: bool
     node_timings_ms: dict[str, float]
 
 
@@ -303,12 +304,14 @@ def build_support_graph(dependencies: GraphDependencies, checkpointer=None):
         started = perf_counter()
         result = state["specialist_result"]
         limitations = result.limitations
+        tool_failed = result.tool_failed
         if state["intent"] == Intent.BOTH:
             fees = state["finance_result"]
             fee_answer = await render_part(state["query"], fees)
             academic_answer = await render_part(_academic_part(state), result)
             answer = f"Fees\n{fee_answer}\n\nAcademics\n{academic_answer}"
             limitations = [*fees.limitations, *result.limitations]
+            tool_failed = fees.tool_failed or result.tool_failed
         else:
             answer = await dependencies.final_responder.render(state["query"], result)
         timings = dict(state.get("node_timings_ms", {}))
@@ -316,6 +319,7 @@ def build_support_graph(dependencies: GraphDependencies, checkpointer=None):
         return {
             "answer": answer,
             "limitations": limitations,
+            "tool_failed": tool_failed,
             "node_timings_ms": timings,
         }
 

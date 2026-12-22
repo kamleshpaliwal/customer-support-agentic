@@ -159,6 +159,7 @@ def _query_response(result: dict, request_id: str) -> JSONResponse:
             "answer": result["answer"],
             "intent": result["intent"],
             "limitations": result.get("limitations", []),
+            "tool_failed": result.get("tool_failed", False),
         }
     )
 

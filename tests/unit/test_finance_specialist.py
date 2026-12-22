@@ -175,7 +175,7 @@ def test_unconfirmed_board_candidate_prompts_user_without_retrying() -> None:
     assert "Which board should I use?" in result.answer
 
 
-def test_mcp_client_error_returns_safe_fallback() -> None:
+def test_mcp_client_error_returns_safe_fallback(caplog) -> None:
     client = FakeFeesClient(FeeMCPClientError("MCP unavailable"))
     specialist = finance_specialist(client)
 
@@ -189,4 +189,6 @@ def test_mcp_client_error_returns_safe_fallback() -> None:
 
     assert result.answer == "I could not retrieve the fee records right now."
     assert result.limitations == ["MCP unavailable"]
+    assert result.tool_failed is True
+    assert "Fee lookup over MCP failed" in caplog.text
     assert result.tool_calls[0].name == "get_fees"

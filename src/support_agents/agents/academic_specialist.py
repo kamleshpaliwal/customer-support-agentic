@@ -371,6 +371,7 @@ class AcademicSpecialist:
                 specialist="academic",
                 answer="I could not search the academic guide right now. Please try again later.",
                 limitations=[str(error)],
+                tool_failed=True,
             )
         except Exception as error:
             logger.exception("Academic LangChain agent failed")

@@ -176,6 +176,7 @@ class SpecialistResult(BaseModel):
     evidence: list[Evidence] = Field(default_factory=list)
     limitations: list[str] = Field(default_factory=list)
     tool_calls: list[ToolCallRecord] = Field(default_factory=list)
+    tool_failed: bool = False  # an MCP tool call failed, so the answer is only an apology
     needs_follow_up: bool = False
     follow_up_options: list[str] = Field(default_factory=list)
     diagnostics: dict[str, float] = Field(default_factory=dict)

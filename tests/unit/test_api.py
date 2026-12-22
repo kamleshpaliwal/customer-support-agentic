@@ -46,6 +46,7 @@ def test_query_completed() -> None:
     assert response.status_code == 200
     assert body["status"] == "completed"
     assert body["answer"] == "61,500.00 INR"
+    assert body["tool_failed"] is False
     payload, config = graph.calls[0]
     assert payload["query"] == "fees?"
     assert payload["user_id"] == "anonymous"
