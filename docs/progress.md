@@ -34,7 +34,8 @@ money or a decision), or `both`.
 - [x] Postgres checkpointer, elicitation broker, request ownership and rate-limit tables
 - [x] Persistent MCP session
 - [x] Evaluation runner, 45-case dataset, Ragas baseline on 27 cases
-- [x] Tests: 217 unit tests plus 9 Postgres integration test files
+- [x] Component evals: retrieval (`retrieval_eval.py`) and supervisor (`supervisor_eval.py`)
+- [x] Tests: 228 unit tests plus 9 Postgres integration test files
 - [x] Project journey page (`docs/project-journey.html`): every step from the first commit, with what, why and how
 - [x] Guardrails (`guardrails.py`): local check always on, Bedrock `ApplyGuardrail` after it
       when `GUARDRAIL_ID` is set and the opt-in is on; applied to queries, clarification

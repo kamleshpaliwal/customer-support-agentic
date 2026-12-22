@@ -78,6 +78,14 @@ Validate JSONL syntax with:
 python -c 'import json; from pathlib import Path; p=Path("evals/datasets/support_eval.jsonl"); rows=[json.loads(line) for line in p.read_text().splitlines() if line.strip()]; print(f"{len(rows)} labeled cases")'
 ```
 
+## Supervisor-only evaluation
+
+`python evals/supervisor_eval.py` sends every dataset question to the configured supervisor model only (no specialists, MCP server or PostgreSQL) and compares the result with the labels in plain Python, with no LLM judge. It reports accuracy for the intent, for `board`, `standard` and `academic_year` on finance and mixed cases, and for whether a clarification asks about exactly the missing or invalid fields. Failed cases are listed with the actual and expected values.
+
+Use `--case-id FIN-012` (repeatable) for selected cases and `--json report.json` for the full report. A full run takes about 90 s with `qwen3:4b-instruct` on a laptop. `--concurrency N` only helps if the model server handles requests in parallel; a default local Ollama showed no gain, and it raises the reported time per question.
+
+First run (22 December 2026, `qwen3:4b-instruct`): intent 44/45, each fee field 15/15, asked fields 5/6. The one failure is FIN-012, "Can you tell me the annual tuition for Grade 5?": "annual" makes the supervisor treat it as a fee list instead of asking for the board and year.
+
 ## Retrieval-only evaluation
 
 `python evals/retrieval_eval.py` replays the academic cases that name `expected_pages` straight against the search code, with no LLM, and reports hit@k, hit@1 and MRR. `--strategy all` compares `vector`, `hybrid`, `vector+rerank` and `hybrid+rerank`; `--query "..."` prints what each strategy returns for one question.

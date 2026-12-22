@@ -542,11 +542,12 @@ stateDiagram-v2
 
 ## 10. Evaluation: what each eval tests
 
-Both scripts read `evals/datasets/support_eval.jsonl`. How to run them is in the
+All scripts read `evals/datasets/support_eval.jsonl`. How to run them is in the
 [evals README](../evals/README.md).
 
 | Script | What it tests | Uses an LLM |
 |---|---|---|
+| `evals/supervisor_eval.py` | Supervisor only: intent, board, class, year, and which missing details it asks for | Yes, but scoring is a plain comparison |
 | `evals/retrieval_eval.py` | Search only: were the expected pages returned, and how high (hit@k, MRR) | No |
 | `evals/run_eval.py` | The whole workflow: intent, tool and arguments, clarifications, refusals, latency | Yes |
 | `evals/run_eval.py --ragas` | Also answer quality: faithfulness, answer relevancy, context precision and recall | Yes, also as the judge |
