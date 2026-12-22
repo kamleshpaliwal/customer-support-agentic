@@ -17,7 +17,8 @@ Unless noted otherwise, file paths are relative to `src/support_agents/`.
 7. [Checkpointing in PostgreSQL](#7-checkpointing-in-postgresql)
 8. [Two ways to ask the user a question](#8-two-ways-to-ask-the-user-a-question)
 9. [When something fails](#9-when-something-fails)
-10. [Known limitations](#10-known-limitations)
+10. [Evaluation: what each eval tests](#10-evaluation-what-each-eval-tests)
+11. [Known limitations](#11-known-limitations)
 
 ## 1. Overview
 
@@ -539,7 +540,39 @@ stateDiagram-v2
 - **Retries:** the supervisor's two Ollama attempts count as one failure.
 - **Not covered:** embeddings, reranking and guardrail calls.
 
-## 10. Known limitations
+## 10. Evaluation: what each eval tests
+
+Both scripts read `evals/datasets/support_eval.jsonl`. How to run them is in the
+[evals README](../evals/README.md).
+
+| Script | What it tests | Uses an LLM |
+|---|---|---|
+| `evals/retrieval_eval.py` | Search only: were the expected pages returned, and how high (hit@k, MRR) | No |
+| `evals/run_eval.py` | The whole workflow: intent, tool and arguments, clarifications, refusals, latency | Yes |
+| `evals/run_eval.py --ragas` | Also answer quality: faithfulness, answer relevancy, context precision and recall | Yes, also as the judge |
+
+### What the retrieval eval covers
+
+It calls `search_passages` (`retrieval.py`) directly. In the live application, the MCP tool
+`search_academic_documents` calls the same function.
+
+```mermaid
+flowchart LR
+    Q[Question] --> S[Supervisor] --> A[Academic specialist] --> M[MCP tool] --> R[search_passages] --> F[Final answer]
+    E[retrieval_eval.py] -.->|tests only this step| R
+```
+
+- **Covered:** document type and language filters, vector search, keyword search (hybrid mode) and
+  reranking. `--strategy all` compares `vector`, `hybrid`, `vector+rerank` and `hybrid+rerank`.
+- **Not covered:** the supervisor, the MCP connection, the final answer, and how the academic
+  specialist words its search. The eval sends the dataset question as written.
+- **Fees are not included**, because they use exact database lookups instead of this search.
+- **PDF parsing and chunking are tested only indirectly.** Bad chunks lower the scores, but the eval
+  does not show that they are the cause.
+
+It uses only the academic cases that list expected pages and, for books, a specific language.
+
+## 11. Known limitations
 
 - **One request per topic.** A question can combine fees and academics, but not two fee lookups, such as
   the fees for classes 9 and 10.
