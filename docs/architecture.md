@@ -599,6 +599,28 @@ A passage counts as correct when its page range overlaps an expected page. The e
 that the text answers the question. The dataset is small, so one question can move a score
 noticeably. Do not read much into small differences between strategies.
 
+### The RAG triad
+
+The RAG triad is a common way to check a retrieval-based answer from three sides.
+`evals/run_eval.py --ragas` scores all three, using Ragas metrics:
+
+| RAG triad | Question it answers | Ragas metric |
+|---|---|---|
+| Context relevance | Are the retrieved passages relevant to the question? | `context_precision` (closest match) |
+| Groundedness | Is the answer supported by those passages? | `faithfulness` |
+| Answer relevance | Does the answer address the question? | `answer_relevancy` |
+
+It also scores `context_recall`, which is not part of the triad: did search find everything needed
+for the expected answer?
+
+- **Context relevance is not an exact match.** The triad compares passages with the question alone.
+  `context_precision` also uses the human-written expected answer, and rewards ranking useful
+  passages higher.
+- **Academic questions only.** Fees use exact database lookups and have separate checks.
+- **Only with `--ragas`.** Normal eval runs and the live application do not compute these scores.
+- **The scores are estimates.** The judge is a local Ollama model, which can mark a supported
+  statement as unsupported. Read the low-scoring cases before acting on an average.
+
 ## 11. Known limitations
 
 - **One request per topic.** A question can combine fees and academics, but not two fee lookups, such as
