@@ -335,11 +335,24 @@ The search worked but had no match. This is a `completed` answer, not a failure 
 
 ## 5. MCP: how specialists reach their tools
 
-| MCP role | In this project |
-|---|---|
-| Host | The FastAPI process, which runs the agents and owns the connection |
-| Client | The SDK `Client` held by `McpSession` (`mcp/session.py`) |
-| Server | A separate Python process running `mcp/server.py` |
+The Model Context Protocol (MCP) is a standard way for an AI application to use tools that live
+outside it. It defines three roles:
+
+| MCP role | What it means | In this project |
+|---|---|---|
+| Host | The AI application. It runs the agents and creates the clients | The FastAPI process |
+| Client | The connector inside the host. Each client holds one connection to one server | The SDK `Client` held by `McpSession` (`mcp/session.py`) |
+| Server | The program that offers the tools and runs them when called | A separate Python process running `mcp/server.py` |
+
+**Why not call the functions directly?** That would work and be simpler, but MCP gives us:
+
+- **A clear boundary.** Specialists can only use the published tools, with typed inputs. They do not
+  write SQL or query the fee and document tables themselves.
+- **Reuse.** Another MCP host, such as the MCP Inspector, can use the same tools without new code.
+- **Questions to the user.** A tool can pause and ask the user something (elicitation), as in the
+  book language question.
+
+The cost is a second process to run and a connection to manage.
 
 **There is one MCP client per API process.** `FeesMCPClient` and `AcademicMCPClient` look like two,
 but they are typed wrappers that share the same `McpSession`.
