@@ -753,6 +753,31 @@ Not scored for faithfulness:
 so their score reflects the generator. Code writes book answers from a template, and the judge can
 score them low even when the title and page match the passage.
 
+### How answer relevance is scored
+
+Answer relevance (`answer_relevancy`) asks whether the answer addresses the question:
+
+1. The judge LLM reads only the answer and writes questions that it would fit.
+2. An embedding model compares those questions with the user's real question.
+3. The closer they are in meaning, the higher the score.
+
+**Example** (made up). The user asks *"What subjects do students study in Standard 6?"*
+
+| Answer | Question the judge might write | Relevance |
+|---|---|---|
+| "Standard 6 students study languages, Mathematics and Science." | "Which subjects are taught in Standard 6?" | High |
+| "Schools may change their subjects each year." | "Can schools change their subjects?" | Low |
+
+Keep in mind when reading the scores:
+
+- **Relevant does not mean correct.** A wrong answer can be on topic and score high. Faithfulness
+  checks whether the passages support it.
+- **Correct "the guide does not say" answers can score 0**, because Ragas treats them as
+  non-committal. This lowers the syllabus average.
+- **Book answers include a fixed purchase warning** that the user did not ask about, which may lower
+  their score.
+- **Fee answers are not scored** by Ragas.
+
 ## 11. Known limitations
 
 - **One request per topic.** A question can combine fees and academics, but not two fee lookups, such as
