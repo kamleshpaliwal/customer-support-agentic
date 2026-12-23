@@ -324,6 +324,10 @@ sequenceDiagram
 
 If the question gives a frequency and also a board, class and year, it is a normal fee lookup (4.1).
 
+A frequency that only describes one fee is not a list either. *"What is the annual tuition for Grade
+5?"* asks for an amount, so the user is asked for the missing board and year (4.2). Small models often
+mistake this for a list, so code checks the wording and corrects it.
+
 ### 4.9 Unclear question
 
 What happens depends on which agent finds the question unclear:

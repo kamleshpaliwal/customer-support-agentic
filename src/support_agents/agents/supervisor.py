@@ -144,15 +144,33 @@ _STATES_FREQUENCY = re.compile(
 )
 
 
+# "How much is ..." or "the annual tuition": the frequency only describes one fee.
+_ASKS_FEE_AMOUNT = re.compile(
+    r"\bhow much\b|"
+    r"\b(?:annual|yearly|monthly|quarterly|one[\s-]?time)\s+(?:\w+\s+){0,2}?"
+    r"(?:fee|tuition|charge|cost|amount)\b",
+    re.IGNORECASE,
+)
+_ASKS_FOR_LIST = re.compile(r"\b(?:which|list)\b", re.IGNORECASE)
+
+
+def _asks_fee_amount(query: str) -> bool:
+    """True for "the annual tuition for Class 5", False for "which fees are charged annually"."""
+    return bool(_ASKS_FEE_AMOUNT.search(query)) and not _ASKS_FOR_LIST.search(query)
+
+
 def _same_text(first: str, second: str) -> bool:
     return re.findall(r"\w+", first.casefold()) == re.findall(r"\w+", second.casefold())
 
 
 def _correct_extraction(extracted: _RoutingExtraction, query: str) -> _RoutingExtraction:
-    """Undo two mistakes small models make, by comparing the extraction with the question."""
+    """Undo three mistakes small models make, by comparing the extraction with the question."""
     updates: dict[str, object] = {}
-    if extracted.billing_frequency and not _STATES_FREQUENCY.search(query):
-        # An invented frequency would turn an incomplete lookup into a fee list.
+    if extracted.billing_frequency and (
+        not _STATES_FREQUENCY.search(query) or _asks_fee_amount(query)
+    ):
+        # An invented frequency, or one that only describes the fee ("annual tuition"), would
+        # turn an incomplete lookup into a fee list.
         updates["billing_frequency"] = ""
     academic_query = extracted.academic_query.strip()
     if extracted.intent is Intent.BOTH and (

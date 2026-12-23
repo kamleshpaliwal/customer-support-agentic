@@ -109,6 +109,41 @@ def test_a_missing_frequency_field_from_a_small_model_defaults_to_empty():
     assert model.billing_frequency == ""
 
 
+@pytest.mark.parametrize(
+    "query",
+    [
+        "Can you tell me the annual tuition for Grade 5?",
+        "What is the yearly tuition fee for Class 5?",
+        "How much is the monthly fee for Standard 5?",
+        "What is the total annual fee for Class 5?",
+        "How much are the annual fees for Class 5?",
+        "Tell me the quarterly school transport fee for Class 5.",
+    ],
+)
+def test_a_frequency_that_describes_one_fee_is_not_a_listing(query):
+    decision = _to_intent_decision(extraction(standard="5"), query)
+    assert decision.intent is Intent.CLARIFICATION
+    assert decision.fee_listing is None
+    assert "board" in decision.clarification_question
+    assert "academic year" in decision.clarification_question
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "What fees are charged annually for Class 5?",
+        "What are the annual fees for Class 5?",
+        "List all monthly fees for DEMO-CBSE.",
+        "Which DEMO-CBSE fees are one-time?",
+        "Show me the fees that are paid every term.",
+        "Which charges do I pay once a year for Grade 5?",
+        "Which fees are charged annually, and how much are they?",
+    ],
+)
+def test_questions_about_which_fees_stay_a_listing(query):
+    assert _to_intent_decision(extraction(), query).fee_listing is not None
+
+
 # ---------- finance specialist
 
 def respond(client, listing):

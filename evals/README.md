@@ -84,7 +84,7 @@ python -c 'import json; from pathlib import Path; p=Path("evals/datasets/support
 
 Use `--case-id FIN-012` (repeatable) for selected cases and `--json report.json` for the full report. A full run takes about 90 s with `qwen3:4b-instruct` on a laptop. `--concurrency N` only helps if the model server handles requests in parallel; a default local Ollama showed no gain, and it raises the reported time per question.
 
-First run (22 December 2026, `qwen3:4b-instruct`): intent 44/45, each fee field 15/15, asked fields 5/6. The one failure is FIN-012, "Can you tell me the annual tuition for Grade 5?": "annual" makes the supervisor treat it as a fee list instead of asking for the board and year.
+Results with `qwen3:4b-instruct`: the first run (22 December 2026) scored 44/45 on intent. It failed FIN-012, "Can you tell me the annual tuition for Grade 5?", because the model treated "annual" as a request for a fee list. After a wording check was added in `supervisor.py` (23 December 2026), all 45 cases pass.
 
 ## Retrieval-only evaluation
 
