@@ -757,16 +757,30 @@ score them low even when the title and page match the passage.
 
 Answer relevance (`answer_relevancy`) asks whether the answer addresses the question:
 
-1. The judge LLM reads only the answer and writes questions that it would fit.
-2. An embedding model compares those questions with the user's real question.
+1. The judge LLM works backwards. It reads only the answer and guesses which question it answers.
+2. An embedding model compares the guessed questions with the user's real question.
 3. The closer they are in meaning, the higher the score.
+
+If an answer really addresses the question, the question can be guessed from it.
 
 **Example** (made up). The user asks *"What subjects do students study in Standard 6?"*
 
-| Answer | Question the judge might write | Relevance |
+| Answer | Question the judge might guess | Relevance |
 |---|---|---|
 | "Standard 6 students study languages, Mathematics and Science." | "Which subjects are taught in Standard 6?" | High |
 | "Schools may change their subjects each year." | "Can schools change their subjects?" | Low |
+
+Who does what (`evaluation/ragas.py`):
+
+| Step | Done by |
+|---|---|
+| Asks "which question does this answer?" | Ragas library |
+| Writes the guessed questions, 3 per answer by default | Judge LLM: the academic agent's Ollama model |
+| Turns the guessed and real questions into vectors | The configured Ollama embedding model |
+| Compares the vectors and averages the result | Ragas library |
+
+The real questions come from the dataset. The guessed ones exist only while the eval runs, and users
+never see them.
 
 Keep in mind when reading the scores:
 
