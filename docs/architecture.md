@@ -722,6 +722,37 @@ for the expected answer?
 - **The scores are estimates.** The judge is a local Ollama model, which can mark a supported
   statement as unsupported. Read the low-scoring cases before acting on an average.
 
+### How faithfulness is scored
+
+Faithfulness (groundedness) asks whether every claim in the answer is supported by the retrieved
+passages. An LLM judge splits the answer into claims and checks each one:
+
+```text
+faithfulness = supported claims / all claims
+```
+
+**Example** (made up). The passage says: *"Standard 6: Students study languages, Mathematics and
+Science."*
+
+| Claim in the answer | Supported |
+|---|---|
+| Standard 6 students study languages | Yes |
+| They study Mathematics | Yes |
+| They study Science | Yes |
+| They study Economics | No |
+
+The score is 3 / 4 = 0.75.
+
+Not scored for faithfulness:
+
+- **Fee answers.** Code writes them from database values, and `run_eval.py` checks the amounts.
+- **Cases where the guide names no book title.** The judge is unreliable when the correct answer is
+  that something is missing, so `abstention_correct` checks them instead.
+
+**Read syllabus and book scores separately.** The final responder's LLM writes most syllabus answers,
+so their score reflects the generator. Code writes book answers from a template, and the judge can
+score them low even when the title and page match the passage.
+
 ## 11. Known limitations
 
 - **One request per topic.** A question can combine fees and academics, but not two fee lookups, such as
