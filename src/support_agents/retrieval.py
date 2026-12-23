@@ -17,6 +17,7 @@ from typing import Literal
 
 import asyncpg
 
+from support_agents.db.reads import fetch_with_retry
 from support_agents.embeddings import Embedder, to_pgvector
 from support_agents.reranking import Reranker, get_reranker
 from support_agents.schemas import AcademicSearchMatch
@@ -165,7 +166,9 @@ async def vector_candidates(
     pool: asyncpg.Pool, *, vector: str, filters: SearchFilters, limit: int
 ) -> list[AcademicSearchMatch]:
     """Nearest chunks by cosine similarity (bi-encoder), after metadata filters."""
-    rows = await pool.fetch(_VECTOR_SQL, *_filter_args(filters, vector, limit), timeout=10)
+    rows = await fetch_with_retry(
+        pool, _VECTOR_SQL, *_filter_args(filters, vector, limit), timeout=10
+    )
     return [_to_match(row) for row in rows]
 
 
@@ -194,8 +197,8 @@ async def keyword_candidates(
     tsquery = keyword_tsquery(query)
     if tsquery is None:
         return []
-    rows = await pool.fetch(
-        _KEYWORD_SQL, *_filter_args(filters, vector, limit), tsquery, timeout=10
+    rows = await fetch_with_retry(
+        pool, _KEYWORD_SQL, *_filter_args(filters, vector, limit), tsquery, timeout=10
     )
     return [_to_match(row) for row in rows]
 

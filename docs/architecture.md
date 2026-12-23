@@ -571,6 +571,7 @@ The question is declined and the book search is cancelled.
 | Model keeps failing, so its circuit is open | Immediate `503` with the remaining wait in `Retry-After` |
 | All model slots busy for too long | `503` with `Retry-After` |
 | MCP connection lost | One automatic retry |
+| PostgreSQL connection lost during a tool's query | Up to two automatic retries |
 | Fee or academic tool still fails | A polite "could not retrieve" answer |
 | Final responder's model fails, is busy or has an open circuit | An answer built from the specialist's own text |
 | Output guardrail blocks the answer | A safe replacement message |
@@ -584,6 +585,35 @@ response field `tool_failed` tells it apart from a real answer:
   get a similar apology.
 
 The full error is written to the server log.
+
+### When a tool cannot be reached
+
+There are two places where a tool call can lose its connection, and each has its own retry:
+
+| Connection | Retry | Code |
+|---|---|---|
+| API to MCP server | Reconnect and try once more | `mcp/session.py` |
+| MCP server to PostgreSQL | Up to 3 attempts, waiting 0.5 s and then 1 s | `db/reads.py` |
+
+Both are safe because the tools only read data.
+
+**Example: PostgreSQL drops the connection during a fee lookup.**
+
+1. The query fails, and the MCP server waits 0.5 s.
+2. If PostgreSQL is back, the second attempt succeeds and the user gets a normal answer.
+3. If all 3 attempts fail, the user gets a "could not retrieve" answer and `tool_failed` is `true`.
+
+**What is not retried:**
+
+- **Timeouts.** The database may be overloaded, and a retry would add to the load.
+- **Errors in the query**, such as a missing table. They would fail the same way again.
+
+**Time limits.** Each query may take 10 seconds. A whole fee call may take 20 seconds by default, and
+an academic call the Ollama request timeout plus 10 seconds. Both include the retries.
+
+**Long outages.** The retries only help with short ones. With `CHECKPOINT_BACKEND=postgres`, the API
+also needs PostgreSQL for saved workflow state and rate limits, so a request can fail before it
+reaches a tool. Tool calls have no circuit breaker, so each new question tries again.
 
 ### Circuit breaker for model calls
 

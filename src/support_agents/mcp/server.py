@@ -20,6 +20,7 @@ from mcp.server.mcpserver import (
 from pydantic import BaseModel, Field
 
 from support_agents.db.connection import create_pool
+from support_agents.db.reads import fetch_with_retry
 from support_agents.embeddings import Embedder, create_embedder
 from support_agents.reranking import get_reranker
 from support_agents.retrieval import search_passages
@@ -155,7 +156,8 @@ async def get_fees(
 
     app_context = cast(AppContext, ctx.request_context.lifespan_context)
     pool = app_context.pool
-    rows = await pool.fetch(
+    rows = await fetch_with_retry(
+        pool,
         """
         SELECT fee_type, amount, currency, billing_frequency
         FROM fees
@@ -171,7 +173,8 @@ async def get_fees(
     )
 
     if not rows:
-        candidate_rows = await pool.fetch(
+        candidate_rows = await fetch_with_retry(
+            pool,
             """
             SELECT DISTINCT board
             FROM fees
@@ -283,7 +286,8 @@ async def list_fees_by_frequency(
           AND ($4::text IS NULL OR academic_year = $4)
     """
     args = (billing_frequency, normalized_board, normalized_standard, academic_year)
-    rows = await app_context.pool.fetch(
+    rows = await fetch_with_retry(
+        app_context.pool,
         f"""
         SELECT board, standard, academic_year, fee_type, amount, currency,
                count(*) OVER () AS total
@@ -298,7 +302,8 @@ async def list_fees_by_frequency(
     )
     boards = [
         row["board"]
-        for row in await app_context.pool.fetch(
+        for row in await fetch_with_retry(
+            app_context.pool,
             f"SELECT DISTINCT board FROM fees {filters} ORDER BY board", *args, timeout=10
         )
     ]
