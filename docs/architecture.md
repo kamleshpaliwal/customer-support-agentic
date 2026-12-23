@@ -454,6 +454,72 @@ wants to change, which LangGraph merges in.
 
 State belongs to one question. The next question gets a new `request_id`, so it starts empty.
 
+### What a specialist's report contains
+
+Every specialist returns the same structure, `SpecialistResult`. These are its main fields:
+
+| Field | What it is | Where the text comes from |
+|---|---|---|
+| `answer` | The main message | Written by code, not by an LLM |
+| `evidence` | The proof: a list of `source` and `detail` pairs | The database |
+| `limitations` | Warnings about the answer. The list can be empty | Usually fixed text in the code |
+
+For academic questions, `source` is the citation (document and page) and `detail` is the retrieved
+passage, word for word, with a short label such as "Standard 6:" in front when the class is known.
+
+**Example 1: "What subjects do students study in Standard 6?"** (file name, page and passage are
+made up)
+
+```json
+{
+  "answer": "Relevant passages were retrieved from the general CBSE-aligned subject guide. The guide does not define a school-specific or year-specific syllabus.",
+  "evidence": [
+    {
+      "source": "subject-guide.pdf, page 12",
+      "detail": "Standard 6: Students study English, Mathematics and Science..."
+    }
+  ],
+  "limitations": [
+    "The indexed PDF is a general overview; exact subjects and syllabus details vary by school and year."
+  ]
+}
+```
+
+Here `answer` does not answer the question. The final responder's LLM writes the reply from
+`evidence`, for example: *"Standard 6 students study English, Mathematics and Science
+(subject-guide.pdf, page 12)."* If that LLM fails, the user gets `answer`, the passages and the
+warnings instead.
+
+**Example 2: "Which Science book is suggested for Standard 6 in English?"** Code puts the titles and
+page numbers found in the passages into `answer`, and the user sees that text unchanged:
+
+```text
+The guide lists these NCERT-first starting points:
+- Standard 6 Science: <title> (<page>)
+The guide does not establish that a school requires these books. Confirm the language, edition,
+session, and current school list before purchase.
+```
+
+**Example 3: the search fails.** `answer` is "I could not search the academic guide right now. Please
+try again later.", `evidence` is empty, and `limitations` holds the error message.
+
+### Retriever and generator
+
+A RAG pipeline has a retriever, which finds passages, and a generator, which writes an answer from
+them. Here they are:
+
+| RAG part | In this project |
+|---|---|
+| Retriever | `search_passages` (`retrieval.py`), called by the MCP tool `search_academic_documents` |
+| Generator | The final responder's LLM (`agents/final_responder.py`) |
+
+The academic specialist is neither. Its LLM only picks the search tool and words the query, and never
+sees the passages. The generator receives the user's question and the specialist's report. It gets no
+chat history and does not query the database.
+
+The generator mainly runs for general syllabus questions. Code writes the replies for books and found
+fees, and usually for exact-syllabus requests.
+
 ## 7. Checkpointing in PostgreSQL
 
 LangGraph saves the state after each step under the run's `thread_id`. By default this goes to the
