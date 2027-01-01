@@ -35,7 +35,7 @@ money or a decision), or `both`.
 - [x] Persistent MCP session; tool database reads retry on a lost connection
 - [x] Evaluation runner, 45-case dataset, Ragas baseline on 27 cases
 - [x] Component evals: retrieval (`retrieval_eval.py`) and supervisor (`supervisor_eval.py`)
-- [x] Tests: 252 unit tests plus 10 Postgres integration test files
+- [x] Tests: 274 unit tests plus 10 Postgres integration test files
 - [x] Project journey page (`docs/project-journey.html`): every step from the first commit, with what, why and how
 - [x] Guardrails (`guardrails.py`): local check always on, Bedrock `ApplyGuardrail` after it
       when `GUARDRAIL_ID` is set and the opt-in is on; applied to queries, clarification
@@ -90,7 +90,7 @@ money or a decision), or `both`.
 |---|------|-----|------------|
 | F1 | [ ] School-approved fee, syllabus and book data (current data is demo) | you | school content owners |
 | F2 | [ ] Citation and source display policy | you | product decision |
-| F3 | [ ] Threat model: retrieved-document injection, data retention, log and trace redaction | both | none to start |
+| F3 | [ ] Threat model: retrieved-document injection (ingestion scan done; source approval open), data retention, log and trace redaction | both | none to start |
 | F4 | [ ] Output guardrail for retrieved text before it reaches the model (not covered today) | claude | F3 |
 | F5 | [ ] Token refresh and cleanup of old `request_owners` rows | claude | E2 for the refresh part |
 
