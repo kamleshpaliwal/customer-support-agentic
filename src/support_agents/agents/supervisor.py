@@ -159,12 +159,31 @@ def _asks_fee_amount(query: str) -> bool:
     return bool(_ASKS_FEE_AMOUNT.search(query)) and not _ASKS_FOR_LIST.search(query)
 
 
+_PER = r"\b(?:a|per|each|every)\s+"
+_FREQUENCY_WORDING = {
+    "annual": re.compile(rf"\bannual(?:ly)?\b|\byearly\b|{_PER}year\b", re.IGNORECASE),
+    "monthly": re.compile(rf"\bmonthly\b|{_PER}month\b", re.IGNORECASE),
+    "quarterly": re.compile(rf"\bquarterly\b|{_PER}quarter\b", re.IGNORECASE),
+    "term": re.compile(rf"\btermly\b|{_PER}(?:term|semester)\b", re.IGNORECASE),
+    # "once" alone is one time, but "once a year" is not.
+    "one_time": re.compile(
+        r"\b(?:one[\s-]?time|once)\b(?!\s+(?:a|per|each|every)\b)", re.IGNORECASE
+    ),
+}
+
+
+def _stated_frequency(query: str) -> str | None:
+    """The frequency the question states, or None if it states none or more than one."""
+    stated = [name for name, wording in _FREQUENCY_WORDING.items() if wording.search(query)]
+    return stated[0] if len(stated) == 1 else None
+
+
 def _same_text(first: str, second: str) -> bool:
     return re.findall(r"\w+", first.casefold()) == re.findall(r"\w+", second.casefold())
 
 
 def _correct_extraction(extracted: _RoutingExtraction, query: str) -> _RoutingExtraction:
-    """Undo three mistakes small models make, by comparing the extraction with the question."""
+    """Undo four mistakes small models make, by comparing the extraction with the question."""
     updates: dict[str, object] = {}
     if extracted.billing_frequency and (
         not _STATES_FREQUENCY.search(query) or _asks_fee_amount(query)
@@ -172,6 +191,9 @@ def _correct_extraction(extracted: _RoutingExtraction, query: str) -> _RoutingEx
         # An invented frequency, or one that only describes the fee ("annual tuition"), would
         # turn an incomplete lookup into a fee list.
         updates["billing_frequency"] = ""
+    elif extracted.billing_frequency and (stated := _stated_frequency(query)):
+        # Small models read "once a year" as a one-time fee.
+        updates["billing_frequency"] = stated
     academic_query = extracted.academic_query.strip()
     if extracted.intent is Intent.BOTH and (
         not academic_query or _same_text(academic_query, query)

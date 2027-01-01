@@ -144,6 +144,25 @@ def test_questions_about_which_fees_stay_a_listing(query):
     assert _to_intent_decision(extraction(), query).fee_listing is not None
 
 
+@pytest.mark.parametrize(
+    ("query", "model_says", "expected"),
+    [
+        ("Which charges do I pay once a year for Grade 5?", "one_time", "annual"),
+        ("Which fees are due once per month?", "one_time", "monthly"),
+        ("Which fees are paid once every quarter?", "one_time", "quarterly"),
+        ("Which fees are paid once each term?", "one_time", "term"),
+        ("Which fees do I pay only once?", "annual", "one_time"),
+        ("Which fees are one-time for the academic year 2026-2027?", "one_time", "one_time"),
+        # Two frequencies, or wording the code does not know: keep the model's choice.
+        ("Which fees are monthly and which are annual?", "monthly", "monthly"),
+        ("Which fees come up every twelve months?", "annual", "annual"),
+    ],
+)
+def test_the_frequency_stated_in_the_question_wins(query, model_says, expected):
+    decision = _to_intent_decision(extraction(billing_frequency=model_says), query)
+    assert decision.fee_listing.billing_frequency == expected
+
+
 # ---------- finance specialist
 
 def respond(client, listing):
