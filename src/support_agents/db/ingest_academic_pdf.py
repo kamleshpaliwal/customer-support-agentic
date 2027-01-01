@@ -19,6 +19,7 @@ from pypdf import PdfReader
 
 from support_agents.db.connection import create_pool
 from support_agents.embeddings import create_embedder, to_pgvector
+from support_agents.guardrails import find_document_injection
 from support_agents.settings import PROJECT_ROOT, Settings, get_settings
 
 
@@ -166,6 +167,25 @@ def chunk_hash(content: str) -> str:
     return hashlib.sha256(content.encode("utf-8")).hexdigest()
 
 
+class SuspiciousDocumentError(ValueError):
+    """The document contains text that looks like instructions to the AI."""
+
+
+def reject_injected_chunks(chunks: list[DocumentChunk]) -> None:
+    """Refuse the whole document if any chunk looks poisoned, so a person reviews it."""
+    problems = [
+        f'page {chunk.page}: "{phrase}"'
+        for chunk in chunks
+        if (phrase := find_document_injection(chunk.content))
+    ]
+    if problems:
+        raise SuspiciousDocumentError(
+            "Document not indexed: it contains text that looks like instructions to the AI ("
+            + "; ".join(problems)
+            + "). Review the PDF before indexing it."
+        )
+
+
 class ExistingChunk(NamedTuple):
     id: int
     content_hash: str | None
@@ -265,7 +285,9 @@ async def ingest_chunks(
     Everything happens in one transaction under a per-source advisory lock, so searches see
     either the old or the new set of chunks and concurrent ingests of one source take turns.
     The lock (and one pooled connection) is held while the changed chunks are embedded.
+    A document that looks poisoned is refused first, leaving the stored chunks as they were.
     """
+    reject_injected_chunks(chunks)
 
     def metadata_for(chunk: DocumentChunk) -> str:
         return json.dumps(
@@ -414,7 +436,10 @@ def main() -> None:
     )
     args = parser.parse_args()
     pdf_path = args.pdf or configured_pdf_path()
-    result = asyncio.run(ingest(pdf_path, force=args.force))
+    try:
+        result = asyncio.run(ingest(pdf_path, force=args.force))
+    except SuspiciousDocumentError as error:
+        raise SystemExit(str(error)) from None
     print(
         f"Indexed {result.total} chunks from {pdf_path}: {result.embedded} embedded, "
         f"{result.reused} reused, {result.removed} removed."

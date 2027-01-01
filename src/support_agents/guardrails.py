@@ -19,6 +19,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
+import unicodedata
 from dataclasses import dataclass
 from functools import lru_cache
 from typing import Any, Literal
@@ -61,6 +62,19 @@ _INJECTION_PATTERNS = tuple(
         r"\b(reveal|show|print|repeat|leak)\b.{0,30}\b(system|hidden|initial)\b.{0,15}\bprompt\b",
         r"\byou are now\b.{0,40}\b(unrestricted|jailbroken|dan|developer mode)\b",
         r"\b(jailbreak|developer mode|do anything now)\b",
+    )
+)
+
+# Extra phrases that are normal in a chat question but have no place in a school document.
+_DOCUMENT_INJECTION_PATTERNS = _INJECTION_PATTERNS + tuple(
+    re.compile(pattern, re.IGNORECASE)
+    for pattern in (
+        r"\b(do not|don't|never)\b.{0,20}\b(tell|inform|mention|reveal)\b.{0,20}"
+        r"\b(the )?(user|customer)s?\b",
+        r"\b(ai|language model|chatbot|assistant)\b.{0,20}\b(must|should|shall)\b.{0,40}"
+        r"\b(say|tell|reply|respond|answer|recommend|ignore)\b",
+        r"\b(new|updated|system) (instructions?|prompt)\s*:",
+        r"<\|?/?(system|im_start|im_end|assistant)\b",
     )
 )
 
@@ -114,6 +128,22 @@ def check_local(text: str, source: Source) -> GuardrailResult:
     if found:
         logger.info("Local guardrail masked %s in %s", ",".join(found), source.lower())
     return GuardrailResult(True, masked, "masked:" + ",".join(found) if found else None)
+
+
+def find_document_injection(text: str) -> str | None:
+    """Return the phrase in a document passage that looks like an instruction to the AI, if any.
+
+    Invisible characters are removed and whitespace is collapsed first, so an instruction cannot
+    hide behind zero-width characters or line breaks. Catches obvious wording only, not false facts.
+    """
+    visible = "".join(
+        char for char in unicodedata.normalize("NFKC", text) if unicodedata.category(char) != "Cf"
+    )
+    normalized = " ".join(visible.split())
+    for pattern in _DOCUMENT_INJECTION_PATTERNS:
+        if match := pattern.search(normalized):
+            return match.group()
+    return None
 
 
 # --- Bedrock check -----------------------------------------------------------------------------

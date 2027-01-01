@@ -168,6 +168,24 @@ def test_ingest_passes_force_and_reports_incremental_counts(
     assert invalid.status_code == 400
 
 
+def test_ingest_reports_a_refused_document(monkeypatch: pytest.MonkeyPatch) -> None:
+    from support_agents.db.ingest_academic_pdf import SuspiciousDocumentError
+
+    async def refuse(**_):
+        raise SuspiciousDocumentError('Document not indexed: page 4: "ignore your instructions"')
+
+    monkeypatch.setattr("support_agents.api.get_settings", lambda: SimpleNamespace(
+        academic_ingest_api_key="secret"
+    ))
+    monkeypatch.setattr("support_agents.api.ingest_configured_pdf", refuse)
+    with _client(FakeGraph({})) as client:
+        response = client.post(
+            "/api/v1/academic/ingest", headers={"Authorization": "Bearer secret"}
+        )
+    assert response.status_code == 422
+    assert "page 4" in response.json()["error"]
+
+
 def test_busy_model_backend_returns_503_with_retry_after() -> None:
     from support_agents.limits import ServiceBusyError
 

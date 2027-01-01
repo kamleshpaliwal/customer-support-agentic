@@ -24,7 +24,7 @@ from support_agents.auth import TokenVerifier, User, get_current_user
 from support_agents.checkpointer import close_checkpointer, create_checkpointer
 from support_agents.circuit_breaker import ModelUnavailableError
 from support_agents.db.connection import create_pool
-from support_agents.db.ingest_academic_pdf import ingest_configured_pdf
+from support_agents.db.ingest_academic_pdf import SuspiciousDocumentError, ingest_configured_pdf
 from support_agents.graph import GraphDependencies, build_support_graph
 from support_agents.guardrails import Guardrails, create_guardrails
 from support_agents.limits import (
@@ -408,6 +408,9 @@ def create_app(
         except FileNotFoundError:
             logger.exception("Configured academic PDF was not found")
             return _error(404, "The configured academic PDF was not found.")
+        except SuspiciousDocumentError as error:
+            logger.warning("Academic document refused: %s", error)
+            return _error(422, str(error))
         except Exception:
             logger.exception("Academic document ingestion failed")
             return _error(502, "Academic document ingestion failed.")
