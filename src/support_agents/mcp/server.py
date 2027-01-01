@@ -85,7 +85,7 @@ async def _warn_if_no_vectors_for(pool: asyncpg.Pool, model: str) -> None:
 
 @asynccontextmanager
 async def server_lifespan(_: MCPServer) -> AsyncIterator[AppContext]:
-    pool = await create_pool()
+    pool = await create_pool(for_mcp=True)
     if get_settings().academic_rerank_enabled:
         # Load the model now so the first search does not pay for it (or hit the tool timeout).
         await get_reranker().warm_up()

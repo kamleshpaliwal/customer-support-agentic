@@ -77,6 +77,8 @@ python -m support_agents.db.init_db
 
 The Compose service uses the pgvector PostgreSQL image. Database migrations create the vector extension, table, and indexes only; they do not read documents or create embeddings. If you already have a local Postgres container using the Compose volume, run `docker compose up -d postgres` after pulling the updated image; the existing database volume is retained.
 
+The MCP server has its own database login, set with `MCP_DATABASE_USER` and `MCP_DATABASE_PASSWORD` in `.env`. `init_db` creates it with read access to `fees` and `academic_documents` only. Run `init_db` once for each database you use (for example also with `APP_PROFILE=bedrock`), and again after changing the password. Without these settings the server uses `DATABASE_URL` in read-only mode, which is weaker.
+
 ### Academic RAG document
 
 The syllabus knowledge source is `data/academic/subjects_standards_1_to_10.pdf`, a general CBSE-aligned overview. It is not an official school or year-specific syllabus. The NCERT-first book reference is `data/academic/ncert_book_recommendations_standards_1_to_10_2026-27.pdf`; its titles and editions must be checked against the current NCERT catalogue and the school's list. `ACADEMIC_DOCUMENT_PATH` selects the syllabus PDF, and `ACADEMIC_BOOK_RECOMMENDATIONS_DOCUMENT_PATH` selects the book-reference PDF. Relative paths are resolved from the project root. Keep source PDFs under version control only if you have the rights to distribute them with the application.

@@ -3,9 +3,10 @@
 import os
 from functools import lru_cache
 from pathlib import Path
-from typing import Literal
+from typing import Literal, Self
+from urllib.parse import quote, urlsplit
 
-from pydantic import Field, SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -26,6 +27,10 @@ def env_files(profile: str | None, root: Path = PROJECT_ROOT) -> tuple[Path, ...
 
 class Settings(BaseSettings):
     database_url: str = Field(min_length=1)
+    # Login for the MCP server, which may only read fees and academic documents. ``init_db``
+    # creates it. Without it the server uses DATABASE_URL in read-only mode (a weaker protection).
+    mcp_database_user: str | None = None
+    mcp_database_password: SecretStr | None = None
     ollama_base_url: str = "http://localhost:11434"
     ollama_request_timeout_seconds: int = Field(default=300, ge=1, le=3600)
     ollama_embedding_model: str = "nomic-embed-text"
@@ -103,6 +108,22 @@ class Settings(BaseSettings):
     mcp_transport: str = "stdio"
     mcp_host: str = "127.0.0.1"
     mcp_port: int = Field(default=8000, ge=1, le=65535)
+
+    @model_validator(mode="after")
+    def _check_mcp_login(self) -> Self:
+        if bool(self.mcp_database_user) != bool(self.mcp_database_password):
+            raise ValueError("Set both MCP_DATABASE_USER and MCP_DATABASE_PASSWORD, or neither.")
+        return self
+
+    @property
+    def mcp_database_url(self) -> str:
+        """``DATABASE_URL`` with the MCP server's own login, so both always use one database."""
+        if not self.mcp_database_user or not self.mcp_database_password:
+            return self.database_url
+        url = urlsplit(self.database_url)
+        password = quote(self.mcp_database_password.get_secret_value(), safe="")
+        login = f"{quote(self.mcp_database_user, safe='')}:{password}"
+        return url._replace(netloc=f"{login}@{url.netloc.rpartition('@')[2]}").geturl()
 
     @field_validator("embedding_bedrock_dimensions")
     @classmethod

@@ -92,7 +92,7 @@ def _server_parameters() -> StdioServerParameters:
                 for key, value in os.environ.items()
                 if key.startswith(_FORWARDED_ENV_PREFIXES)
             },
-            "DATABASE_URL": settings.database_url,
+            "DATABASE_URL": settings.mcp_database_url,
             "MCP_TRANSPORT": "stdio",
         },
     )
