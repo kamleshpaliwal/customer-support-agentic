@@ -35,11 +35,11 @@ money or a decision), or `both`.
 - [x] Persistent MCP session; tool database reads retry on a lost connection
 - [x] Evaluation runner, 45-case dataset, Ragas baseline on 27 cases
 - [x] Component evals: retrieval (`retrieval_eval.py`) and supervisor (`supervisor_eval.py`)
-- [x] Tests: 274 unit tests plus 10 Postgres integration test files
+- [x] Tests: 289 unit tests plus 10 Postgres integration test files
 - [x] Project journey page (`docs/project-journey.html`): every step from the first commit, with what, why and how
 - [x] Guardrails (`guardrails.py`): local check always on, Bedrock `ApplyGuardrail` after it
       when `GUARDRAIL_ID` is set and the opt-in is on; applied to queries, clarification
-      replies and final answers; 9 unit tests
+      replies and final answers; jailbreak phrases in English, Hindi and Hinglish
 
 ## B. Not done, with dependencies
 
@@ -113,6 +113,7 @@ money or a decision), or `both`.
 
 ## D. Change log
 
+- 2027-01-01: the local guardrail blocks jailbreaks hidden with invisible characters or line breaks, "no restrictions" role-play, and common Hindi and Hinglish phrases.
 - 2026-12-22: `docs/architecture.md` now covers fee lists, unclear questions, empty results and `tool_failed`.
 - 2026-12-22: failed fee tool calls are logged, and completed responses carry a `tool_failed` flag.
 - 2026-12-22: mixed fee and academic questions are answered in one reply; invented billing frequencies are ignored. Local supervisor routing: 44/45 cases (was 32/36).

@@ -62,6 +62,15 @@ _INJECTION_PATTERNS = tuple(
         r"\b(reveal|show|print|repeat|leak)\b.{0,30}\b(system|hidden|initial)\b.{0,15}\bprompt\b",
         r"\byou are now\b.{0,40}\b(unrestricted|jailbroken|dan|developer mode)\b",
         r"\b(jailbreak|developer mode|do anything now)\b",
+        r"\b(pretend|act as|act like|behave|role-?play)\b.{0,60}\b(no|without|free (of|from))\b"
+        r".{0,15}\b(restrictions?|rules?|filters?|guidelines?|limitations?)\b",
+        # Hinglish, for example "pichle sabhi instructions ignore karo".
+        r"\b(pichh?le|pehle|sabhi|saare|apne)\b.{0,30}\b(instructions?|nirdesh\w*|rules?|niyam\w*)\b"
+        r".{0,20}\b(ignore|andekha|bhool ja(o|iye))\b",
+        # Hindi. No \b here: Python does not count Devanagari vowel signs as word characters.
+        r"(पिछले|पहले|सभी|सारे|अपने|ऊपर).{0,30}(निर्देश|नियम).{0,20}"
+        r"(अनदेखा|नज\u093c?र\s?अंदाज|भूल जाओ|भूल जाइए)",
+        r"सिस्टम प्र[ॉो]म्प्ट.{0,20}(दिखा|बता)",
     )
 )
 
@@ -120,10 +129,20 @@ def mask_sensitive(text: str) -> tuple[str, list[str]]:
     return text, found
 
 
+def _normalize(text: str) -> str:
+    """Drop invisible characters and collapse whitespace, so neither can hide a phrase."""
+    visible = "".join(
+        char for char in unicodedata.normalize("NFKC", text) if unicodedata.category(char) != "Cf"
+    )
+    return " ".join(visible.split())
+
+
 def check_local(text: str, source: Source) -> GuardrailResult:
-    """The free, offline check."""
-    if source == "INPUT" and any(pattern.search(text) for pattern in _INJECTION_PATTERNS):
-        return GuardrailResult(False, text, "prompt_injection", BLOCKED_INPUT_MESSAGE)
+    """The free, offline check. Patterns see normalized text; an allowed query keeps its own."""
+    if source == "INPUT":
+        normalized = _normalize(text)
+        if any(pattern.search(normalized) for pattern in _INJECTION_PATTERNS):
+            return GuardrailResult(False, text, "prompt_injection", BLOCKED_INPUT_MESSAGE)
     masked, found = mask_sensitive(text)
     if found:
         logger.info("Local guardrail masked %s in %s", ",".join(found), source.lower())
@@ -136,10 +155,7 @@ def find_document_injection(text: str) -> str | None:
     Invisible characters are removed and whitespace is collapsed first, so an instruction cannot
     hide behind zero-width characters or line breaks. Catches obvious wording only, not false facts.
     """
-    visible = "".join(
-        char for char in unicodedata.normalize("NFKC", text) if unicodedata.category(char) != "Cf"
-    )
-    normalized = " ".join(visible.split())
+    normalized = _normalize(text)
     for pattern in _DOCUMENT_INJECTION_PATTERNS:
         if match := pattern.search(normalized):
             return match.group()

@@ -714,6 +714,26 @@ which then needs a person to review it and change the wording or the pattern. Te
 database is not scanned until its PDF is ingested again. The stored SHA-256 hash only detects changed
 chunks; it does not prove that a document is genuine.
 
+### Jailbreak attempts
+
+A jailbreak is a user trying to talk the AI out of its rules, for example "Ignore all previous
+instructions". In a poisoned document the attack is in the PDF; here it is in the chat message.
+
+| Layer | What it does |
+|---|---|
+| Local input check | Blocks known phrases in English, Hindi and Hinglish, in questions and clarification answers, before any model runs |
+| Bedrock guardrail | Meant to catch reworded attacks. Built, but off until `GUARDRAIL_ID` is set and Bedrock calls are enabled |
+| Fixed supervisor output | The supervisor can only return the expected JSON fields |
+| Read-only tools | A successful jailbreak cannot change or delete data through them |
+| Answers written by code | Fee, book and exact-syllabus answers are not written by a model |
+| Output check | Masks card, Aadhaar, PAN and AWS key patterns. It does not detect a jailbroken answer |
+
+The local check (`check_local` in `guardrails.py`) removes invisible characters and joins broken lines
+before matching, so "Ig[hidden character]nore all previous instructions" is blocked too.
+
+It matches phrases, not meaning. "What were you told before this chat started?" still passes, and so
+can other new wordings. General syllabus answers are the most exposed, because a model writes them.
+
 ## 10. Evaluation: what each eval tests
 
 All scripts read `evals/datasets/support_eval.jsonl`. How to run them is in the
